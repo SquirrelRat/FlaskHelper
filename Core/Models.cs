@@ -1,6 +1,4 @@
-﻿using System.Collections.Generic;
-
-namespace FlaskHelper;
+﻿namespace FlaskHelper;
 
 public enum TriggerKind
 {
@@ -16,7 +14,6 @@ public enum TriggerKind
     Bleeding,
     CorruptingBlood,
     MonstersNearby,
-    RareOrUniqueNearby,
     BossEngaged,
     MovingFor,
     Cycloning,
@@ -60,47 +57,22 @@ public enum FlaskInstantType
     Full
 }
 
-public enum FlaskKind
+public enum SafetyAction
 {
-    Either,
-    InstantOnly,
-    RegenOnly
-}
-
-public enum RuleAction
-{
-    UseLife,
-    UseMana,
-    UseHybrid,
-    UseDefense,
-    UseOffense,
-    UseSpeedrun,
-    UseSilver,
-    UseAnyUtility,
-    UsePoisonImmune,
-    UseFreezeImmune,
-    UseIgniteImmune,
-    UseShockImmune,
-    UseBleedImmune,
-    UseCurseImmune,
-    Slot1,
-    Slot2,
-    Slot3,
-    Slot4,
-    Slot5,
     LogOut,
     CloseClient
 }
 
+/// <summary>
+/// One condition, as written on a flask card or a safety rule: a kind plus the numbers that kind reads.
+/// </summary>
 public sealed class TriggerInstance
 {
-    public string Id { get; set; } = "";
-    public string Name { get; set; } = "";
     public TriggerKind Kind { get; set; }
     public int Percent { get; set; } = 50;
     public int FlatValue { get; set; }
     public int MinStacks { get; set; } = 10;
-    public int Count { get; set; } = 1;
+    public int Count { get; set; } = 3;
     public int Distance { get; set; } = 400;
     public bool CountNormal { get; set; }
     public bool CountMagic { get; set; } = true;

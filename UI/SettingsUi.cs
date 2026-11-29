@@ -14,11 +14,9 @@ public partial class FlaskHelper
         {
             if (ImGui.BeginChild("##fhSide", new Vector2(140, 0), ImGuiChildFlags.None, ImGuiWindowFlags.None))
             {
-                SettingsTab("Rules", 0);
-                SettingsTab("Triggers", 1);
-                SettingsTab("Flasks", 2);
-                SettingsTab("Safety", 3);
-                SettingsTab("General", 4);
+                SettingsTab("Flasks", 0);
+                SettingsTab("Safety", 1);
+                SettingsTab("General", 2);
             }
             ImGui.EndChild();
             ImGui.SameLine();
@@ -28,10 +26,8 @@ public partial class FlaskHelper
                 SquirrelUi.HouseHeader("FlaskHelper", ver);
                 switch (_settingsTab)
                 {
-                    case 0: DrawRulesTab(); break;
-                    case 1: DrawTriggersTab(); break;
-                    case 2: DrawFlasksTab(); break;
-                    case 3: DrawSafetyTab(); break;
+                    case 0: DrawFlasksTab(); break;
+                    case 1: DrawSafetyTab(); break;
                     default: DrawGeneralTab(); break;
                 }
             }
@@ -54,8 +50,4 @@ public partial class FlaskHelper
         if (value != node.Value) node.Value = value;
         return value;
     }
-
 }
-
-
-

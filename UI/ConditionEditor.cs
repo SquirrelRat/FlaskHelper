@@ -1,0 +1,142 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using ExileCore.Shared.Nodes;
+
+namespace FlaskHelper;
+
+public partial class FlaskHelper
+{
+    private static string[] _kindNames;
+    private static readonly Vector4 ConditionColor = new(0.72f, 0.68f, 1f, 1f);
+
+    /// <summary>
+    /// Draws one condition list: each condition is a sentence you can change the numbers of, and the
+    /// dropdown underneath adds another. Shared by flask cards and safety rules so both read the same.
+    /// </summary>
+    private void DrawConditions(List<TriggerInstance> conditions, string id, bool showMatchToggle, ToggleNode matchAny)
+    {
+        _kindNames ??= TriggerLabels.KindNames();
+        if (conditions == null)
+            return;
+
+        var lineX = ImGui.GetCursorPosX();
+        var removeAt = -1;
+
+        for (var i = 0; i < conditions.Count; i++)
+        {
+            var condition = conditions[i];
+            if (condition == null)
+                continue;
+
+            var cid = id + "_c" + i;
+            ImGui.SetCursorPosX(lineX);
+
+            if (SquirrelUi.Button("x", cid + "_del", 0))
+                removeAt = i;
+
+            ImGui.SameLine();
+            var kindIndex = TriggerLabels.KindIndex(condition.Kind);
+            ImGui.SetNextItemWidth(150);
+            if (ImGui.Combo("##kind" + cid, ref kindIndex, _kindNames, _kindNames.Length))
+                condition.Kind = TriggerLabels.KindAt(kindIndex);
+
+            ImGui.SameLine();
+            ImGui.TextColored(ConditionColor, TriggerLabels.Label(condition));
+
+            ImGui.SetCursorPosX(lineX);
+            DrawConditionNumbers(condition, cid);
+        }
+
+        if (removeAt >= 0)
+            conditions.RemoveAt(removeAt);
+
+        ImGui.SetCursorPosX(lineX);
+        var options = _kindNames;
+        var choice = 0;
+        ImGui.SetNextItemWidth(190);
+        if (ImGui.Combo("##addCond" + id, ref choice, options, options.Length) && choice > 0)
+            conditions.Add(Condition(TriggerLabels.KindAt(choice - 1)));
+
+        if (showMatchToggle && conditions.Count > 1 && matchAny != null)
+        {
+            ImGui.SameLine();
+            matchAny.Value = SquirrelUi.PillMini(matchAny.Value, "matchAny" + id, 18f);
+            ImGui.SameLine();
+            ImGui.TextColored(SquirrelUi.Muted, matchAny.Value ? "any of these" : "all of these");
+        }
+    }
+
+    private void DrawConditionNumbers(TriggerInstance condition, string cid)
+    {
+        switch (condition.Kind)
+        {
+            case TriggerKind.LowLife:
+            case TriggerKind.LowEnergyShield:
+            case TriggerKind.LowMana:
+            {
+                var percent = condition.Percent;
+                FlaskRows.IntSlider("Below %", ref percent, 0, 100, cid + "_pct");
+                condition.Percent = percent;
+                break;
+            }
+            case TriggerKind.ManaBelowFlat:
+            {
+                var flat = condition.FlatValue;
+                FlaskRows.IntSlider("Below mana", ref flat, 0, 500, cid + "_flat");
+                condition.FlatValue = flat;
+                break;
+            }
+            case TriggerKind.CorruptingBlood:
+            {
+                var stacks = condition.MinStacks;
+                FlaskRows.IntSlider("Min stacks", ref stacks, 1, 20, cid + "_stacks");
+                condition.MinStacks = stacks;
+                break;
+            }
+            case TriggerKind.MonstersNearby:
+            {
+                var count = condition.Count;
+                FlaskRows.IntSlider("Monster count", ref count, 0, 30, cid + "_count", "0 turns the condition off.");
+                condition.Count = count;
+
+                var distance = condition.Distance;
+                FlaskRows.IntSlider("Distance", ref distance, 0, 1500, cid + "_dist");
+                condition.Distance = distance;
+
+                condition.CountNormal = FlaskRows.Toggle("Normal monsters", condition.CountNormal, cid + "_normal");
+                condition.CountMagic = FlaskRows.Toggle("Magic monsters", condition.CountMagic, cid + "_magic");
+                condition.CountRare = FlaskRows.Toggle("Rare monsters", condition.CountRare, cid + "_rare");
+                condition.CountUnique = FlaskRows.Toggle("Unique monsters", condition.CountUnique, cid + "_unique");
+                condition.IgnoreFullHealthUniques = FlaskRows.Toggle("Ignore full-health uniques", condition.IgnoreFullHealthUniques, cid + "_fullhp");
+                break;
+            }
+            case TriggerKind.MovingFor:
+            {
+                var ms = condition.Ms;
+                FlaskRows.IntSlider("Moving for ms", ref ms, 0, 10000, cid + "_ms");
+                condition.Ms = ms;
+                break;
+            }
+        }
+    }
+
+    private static TriggerInstance Condition(TriggerKind kind)
+    {
+        switch (kind)
+        {
+            case TriggerKind.LowLife:
+            case TriggerKind.LowEnergyShield:
+            case TriggerKind.LowMana:
+                return new TriggerInstance { Kind = kind, Percent = 50 };
+            case TriggerKind.ManaBelowFlat:
+                return new TriggerInstance { Kind = kind, FlatValue = 10 };
+            case TriggerKind.MonstersNearby:
+                return new TriggerInstance { Kind = kind, Count = 3, Distance = 400 };
+            case TriggerKind.MovingFor:
+                return new TriggerInstance { Kind = kind, Ms = 1500 };
+            default:
+                return new TriggerInstance { Kind = kind };
+        }
+    }
+}

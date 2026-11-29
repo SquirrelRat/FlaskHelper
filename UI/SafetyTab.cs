@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -6,25 +7,29 @@ namespace FlaskHelper;
 
 public partial class FlaskHelper
 {
+    private static readonly string[] SafetyActionNames = { "Log out", "Close client" };
+    private static readonly Vector4 GoodColor = new(0.4f, 0.79f, 0.54f, 1f);
+    private static readonly Vector4 BadColor = new(0.88f, 0.35f, 0.35f, 1f);
+
     private string _connectionReport;
 
     private void DrawSafetyTab()
     {
         SquirrelUi.SectionHeader("Lane");
-        Toggle("Enable safety lane", Settings.Safety.Enabled, "safEnable",
+        Toggle("Enable safety rules", Settings.Safety.Enabled, "safEnable",
             "Rules below can log you out. Off until you turn it on.");
         Toggle("Dry run", Settings.Safety.DryRun, "safDry",
-            "Log what the lane would do and do nothing. The panic key still works.");
+            "Log what would happen and do nothing. The panic key still works.");
         FlaskRows.NodeSlider(Settings.Safety.GraceMs, "Grace after area entry", "safGrace",
-            "Milliseconds after entering an area before the lane arms.");
+            "Milliseconds after entering an area before the rules arm.");
         FlaskRows.Hotkey(Settings.Safety.PanicKey, "Panic key", "safPanic",
             "Logs out immediately, whatever the lane is doing.");
 
         SquirrelUi.SectionHeader("Connection");
         if (NetLogout.IsElevated)
-            ImGui.TextColored(new Vector4(0.4f, 0.79f, 0.54f, 1f), "HUD is elevated: logging out is available.");
+            ImGui.TextColored(GoodColor, "HUD is elevated: logging out is available.");
         else
-            ImGui.TextColored(new Vector4(0.88f, 0.35f, 0.35f, 1f), "HUD is not elevated: logout will fail. Run the HUD as administrator.");
+            ImGui.TextColored(BadColor, "HUD is not elevated: logout will fail. Run the HUD as administrator.");
 
         var startX = ImGui.GetCursorPosX();
         if (SquirrelUi.ActionButton("Check connection", "safCheck", 0))
@@ -39,8 +44,64 @@ public partial class FlaskHelper
         if (!string.IsNullOrEmpty(_connectionReport))
             ImGui.TextColored(SquirrelUi.Muted, _connectionReport);
 
-        SquirrelUi.SectionHeader("Safety rules");
+        SquirrelUi.SectionHeader("Rules");
         ImGui.TextColored(SquirrelUi.Muted, "Checked every frame. One fire per area, then the lane stays quiet.");
-        DrawRuleList(Settings.SafetyRules, true);
+        DrawSafetyRules();
+
+        var addX = ImGui.GetCursorPosX();
+        if (SquirrelUi.ActionButton("Add safety rule", "safAdd", 0))
+        {
+            Settings.SafetyRules.Add(new SafetyRuleSettings
+            {
+                Enabled = new ExileCore.Shared.Nodes.ToggleNode(true),
+                Action = SafetyAction.LogOut,
+                MatchAny = new ExileCore.Shared.Nodes.ToggleNode(true),
+                Conditions = new List<TriggerInstance> { new() { Kind = TriggerKind.LowLife, Percent = 30 } }
+            });
+        }
+        ImGui.SetCursorPosX(addX);
+    }
+
+    private void DrawSafetyRules()
+    {
+        var rules = Settings.SafetyRules;
+        if (rules == null)
+            return;
+
+        var remove = -1;
+        for (var i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if (rule == null)
+                continue;
+
+            var id = "srule" + i;
+            var height = 60f + Math.Max(1, rule.Conditions?.Count ?? 0) * 26f;
+            ImGui.BeginChild("##" + id, new Vector2(0, height), ImGuiChildFlags.Borders,
+                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+
+            var lineX = ImGui.GetCursorPosX();
+            rule.Enabled.Value = SquirrelUi.PillMini(rule.Enabled.Value, "on" + id, 18f);
+            ImGui.SameLine();
+            ImGui.TextColored(SquirrelUi.Muted, (i + 1).ToString());
+            ImGui.SameLine();
+
+            var actionIndex = rule.Action == SafetyAction.CloseClient ? 1 : 0;
+            ImGui.SetNextItemWidth(130);
+            if (ImGui.Combo("##act" + id, ref actionIndex, SafetyActionNames, SafetyActionNames.Length))
+                rule.Action = actionIndex == 1 ? SafetyAction.CloseClient : SafetyAction.LogOut;
+
+            ImGui.SameLine();
+            if (SquirrelUi.Button("x", "del" + id, 0))
+                remove = i;
+
+            ImGui.SetCursorPosX(lineX);
+            DrawConditions(rule.Conditions, id, true, rule.MatchAny);
+
+            ImGui.EndChild();
+        }
+
+        if (remove >= 0)
+            rules.RemoveAt(remove);
     }
 }

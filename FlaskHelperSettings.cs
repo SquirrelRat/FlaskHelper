@@ -14,19 +14,67 @@ public class FlaskHelperSettings : ISettings
     public GeneralSettings General { get; set; } = new();
     public UsageSettings Usage { get; set; } = new();
 
-    public List<TriggerInstance> Triggers { get; set; } = new();
-    public List<Rule> Rules { get; set; } = new();
-    public List<Rule> SafetyRules { get; set; } = new();
+    /// <summary>One entry per flask slot, in bar order. Conditions live on the flask itself.</summary>
+    public FlaskSlotSettings[] FlaskBar { get; set; } = FlaskSlotSettings.CreateDefaults();
+
     public SafetySettings Safety { get; set; } = new();
 
-    public SlotSettings[] Slots { get; set; } =
+    public List<SafetyRuleSettings> SafetyRules { get; set; } = SafetyRuleSettings.CreateDefaults();
+}
+
+public class FlaskSlotSettings
+{
+    public ToggleNode Enabled { get; set; } = new(true);
+    public ToggleNode SkipInBossMode { get; set; } = new(false);
+    public ToggleNode MatchAny { get; set; } = new(true);
+    public HotkeyNodeV2 Hotkey { get; set; } = new(Keys.D1);
+    public RangeNode<int> ReservedUses { get; set; } = new(0, 0, 5);
+    public List<TriggerInstance> Conditions { get; set; } = new();
+
+    public static FlaskSlotSettings[] CreateDefaults()
     {
-        new SlotSettings(Keys.D1),
-        new SlotSettings(Keys.D2),
-        new SlotSettings(Keys.D3),
-        new SlotSettings(Keys.D4),
-        new SlotSettings(Keys.D5)
-    };
+        var keys = new[] { Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5 };
+        var slots = new FlaskSlotSettings[5];
+        for (var i = 0; i < slots.Length; i++)
+            slots[i] = new FlaskSlotSettings { Hotkey = new HotkeyNodeV2(keys[i]) };
+
+        return slots;
+    }
+}
+
+public class SafetyRuleSettings
+{
+    public ToggleNode Enabled { get; set; } = new(false);
+    public ToggleNode MatchAny { get; set; } = new(true);
+    public SafetyAction Action { get; set; } = SafetyAction.LogOut;
+    public List<TriggerInstance> Conditions { get; set; } = new();
+
+    public static List<SafetyRuleSettings> CreateDefaults()
+    {
+        return new List<SafetyRuleSettings>
+        {
+            new()
+            {
+                Enabled = new(false),
+                Action = SafetyAction.LogOut,
+                Conditions = new List<TriggerInstance>
+                {
+                    new() { Kind = TriggerKind.LowLife, Percent = 22 }
+                }
+            },
+            new()
+            {
+                Enabled = new(false),
+                Action = SafetyAction.CloseClient,
+                MatchAny = new(true),
+                Conditions = new List<TriggerInstance>
+                {
+                    new() { Kind = TriggerKind.OutOfLifeFlasks },
+                    new() { Kind = TriggerKind.LowLife, Percent = 65 }
+                }
+            }
+        };
+    }
 }
 
 public class GeneralSettings
@@ -40,7 +88,7 @@ public class GeneralSettings
     [Menu(null, "Log every decision.")]
     public ToggleNode Debug { get; set; } = new(false);
 
-    [Menu(null, "Toggles boss mode: rules marked for it are skipped.")]
+    [Menu(null, "Toggles boss mode: flasks marked for it stay quiet.")]
     public HotkeyNodeV2 BossingModeHotkey { get; set; } = new(Keys.T);
 }
 
@@ -54,38 +102,19 @@ public class UsageSettings
 
     [Menu(null, "Minimum milliseconds between two uses of the same flask.")]
     public RangeNode<int> MinMsBetweenUses { get; set; } = new(1000, 0, 5000);
-
-    [Menu(null, "Life and hybrid flasks are only used for life recovery, never for defence or offence.")]
-    public ToggleNode LifeFlasksStayForLife { get; set; } = new(false);
 }
 
 public class SafetySettings
 {
-    [Menu(null, "Master switch for the safety lane and the panic key.")]
+    [Menu(null, "Master switch for the safety rules and the panic key.")]
     public ToggleNode Enabled { get; set; } = new(false);
 
-    [Menu(null, "Milliseconds after entering an area before the lane arms.")]
+    [Menu(null, "Milliseconds after entering an area before the safety rules arm.")]
     public RangeNode<int> GraceMs { get; set; } = new(2000, 0, 10000);
 
-    [Menu(null, "Log what the lane would do instead of doing it.")]
+    [Menu(null, "Log what the safety rules would do instead of doing it.")]
     public ToggleNode DryRun { get; set; } = new(false);
 
     [Menu(null, "Quits immediately, whatever the lane is doing.")]
     public HotkeyNodeV2 PanicKey { get; set; } = new(Keys.F4);
-}
-
-public class SlotSettings
-{
-    public SlotSettings()
-    {
-    }
-
-    public SlotSettings(Keys key)
-    {
-        Hotkey = new HotkeyNodeV2(key);
-    }
-
-    public ToggleNode Enabled { get; set; } = new(true);
-    public HotkeyNodeV2 Hotkey { get; set; } = new(Keys.D1);
-    public RangeNode<int> ReservedUses { get; set; } = new(0, 0, 5);
 }

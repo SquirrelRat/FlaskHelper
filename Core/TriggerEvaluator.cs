@@ -36,10 +36,7 @@ public static class TriggerEvaluator
                 return HasDebuff(snapshot, debuffMaps, trigger.Kind, trigger.MinStacks);
 
             case TriggerKind.MonstersNearby:
-                return trigger.Count > 0 && CountMonsters(snapshot, trigger, false) >= trigger.Count;
-
-            case TriggerKind.RareOrUniqueNearby:
-                return trigger.Count > 0 && CountMonsters(snapshot, trigger, true) >= trigger.Count;
+                return trigger.Count > 0 && CountMonsters(snapshot, trigger) >= trigger.Count;
 
             case TriggerKind.BossEngaged:
                 return snapshot.BossEngaged;
@@ -88,7 +85,7 @@ public static class TriggerEvaluator
         return false;
     }
 
-    private static int CountMonsters(PlayerSnapshot snapshot, TriggerInstance trigger, bool rareOrUniqueOnly)
+    private static int CountMonsters(PlayerSnapshot snapshot, TriggerInstance trigger)
     {
         var maxDistanceSquared = (double)trigger.Distance * trigger.Distance;
         var count = 0;
@@ -103,18 +100,14 @@ public static class TriggerEvaluator
             if (monster.IsFullHealthUnique && trigger.IgnoreFullHealthUniques)
                 continue;
 
-            bool counted;
-            if (rareOrUniqueOnly)
-                counted = monster.Tier == MonsterTier.Rare || monster.Tier == MonsterTier.Unique;
-            else
-                counted = monster.Tier switch
-                {
-                    MonsterTier.Normal => trigger.CountNormal,
-                    MonsterTier.Magic => trigger.CountMagic,
-                    MonsterTier.Rare => trigger.CountRare,
-                    MonsterTier.Unique => trigger.CountUnique,
-                    _ => false
-                };
+            var counted = monster.Tier switch
+            {
+                MonsterTier.Normal => trigger.CountNormal,
+                MonsterTier.Magic => trigger.CountMagic,
+                MonsterTier.Rare => trigger.CountRare,
+                MonsterTier.Unique => trigger.CountUnique,
+                _ => false
+            };
 
             if (counted)
                 count++;

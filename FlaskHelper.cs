@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using ExileCore;
 using ExileCore.PoEMemory.MemoryObjects;
 using ExileCore.Shared;
@@ -13,7 +14,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     private FlaskDataFiles _data;
     private readonly GameSnapshot _snapshot = new();
     private readonly long[] _lastUseMs = new long[5];
-    private readonly long[] _lastFireMs = new long[64];
+    private readonly Dictionary<string, long> _dryRunLogged = new();
     private Coroutine _routine;
     private IntPtr _windowHandle;
     private long _areaEnteredAt;
@@ -21,7 +22,8 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     private bool _bossMode;
     private bool _inTown;
     private bool _inHideout;
-    private readonly System.Collections.Generic.Dictionary<string, long> _dryRunLogged = new();
+    private bool _barSeeded;
+    private BarDecision _lastDecision = new();
 
     public override bool Initialise()
     {
@@ -32,17 +34,11 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         for (var i = 0; i < _lastUseMs.Length; i++)
             _lastUseMs[i] = NeverUsed;
 
-        for (var i = 0; i < _lastFireMs.Length; i++)
-            _lastFireMs[i] = NeverUsed;
-
-        if (Settings.Triggers == null || Settings.Triggers.Count == 0)
-            Settings.Triggers = Defaults.Triggers();
-
-        if (Settings.Rules == null || Settings.Rules.Count == 0)
-            Settings.Rules = Defaults.FlaskRules();
+        if (Settings.FlaskBar == null || Settings.FlaskBar.Length != 5)
+            Settings.FlaskBar = FlaskSlotSettings.CreateDefaults();
 
         if (Settings.SafetyRules == null || Settings.SafetyRules.Count == 0)
-            Settings.SafetyRules = Defaults.SafetyRules();
+            Settings.SafetyRules = SafetyRuleSettings.CreateDefaults();
 
         Input.RegisterKey(Settings.General.BossingModeHotkey.Value);
         Settings.General.BossingModeHotkey.OnValueChanged += () => Input.RegisterKey(Settings.General.BossingModeHotkey.Value);
@@ -98,6 +94,123 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         RunSafetyLane();
     }
 
+    private void OnTick()
+    {
+        try
+        {
+            if (!Settings.Enable.Value)
+                return;
+
+            if (GameController.IsLoading)
+                return;
+
+            if (!GameController.Game.IngameState.ServerData.IsInGame)
+                return;
+
+            var player = GameController.Player;
+            if (player == null || player.Address == 0 || !player.IsValid)
+                return;
+
+            var snapshot = _snapshot.Build(GameController, _data, null);
+            if (snapshot.Health.IsDead)
+                return;
+
+            SeedBarFromFlasks(snapshot.Flasks);
+
+            if (_inTown || (_inHideout && !Settings.General.EnableInHideout.Value))
+                return;
+
+            var usage = new UsageView
+            {
+                DontUseWhileActive = Settings.Usage.DontUseWhileActive.Value,
+                InstantOverride = Settings.Usage.InstantOverride.Value,
+                MinMsBetweenUses = Settings.Usage.MinMsBetweenUses.Value
+            };
+
+            var slots = BuildSlotStates();
+            var now = Environment.TickCount64;
+            var decision = FlaskBarEngine.Decide(snapshot.Flasks, slots, snapshot, usage, now, _lastUseMs, _bossMode,
+                _data.Debuffs);
+
+            _lastDecision = decision;
+
+            if (decision.Slot is not int slot || slot < 0 || slot >= Settings.FlaskBar.Length)
+                return;
+
+            _lastUseMs[slot] = now;
+            PressFlaskKey(slot);
+
+            if (Settings.General.Debug.Value)
+                LogMessage("FlaskHelper: slot " + (slot + 1) + " because " + decision.Detail, 2);
+        }
+        catch (Exception e)
+        {
+            LogError("FlaskHelper: " + e.Message, 5);
+        }
+    }
+
+    /// <summary>
+    /// First time the bar is readable, write a condition for every flask from what it actually is, so the
+    /// plugin does something sensible before the user touches anything.
+    /// </summary>
+    private void SeedBarFromFlasks(IReadOnlyList<FlaskView> flasks)
+    {
+        if (_barSeeded || flasks == null || flasks.Count == 0)
+            return;
+
+        for (var i = 0; i < flasks.Count; i++)
+        {
+            var flask = flasks[i];
+            if (flask.Slot < 0 || flask.Slot >= Settings.FlaskBar.Length)
+                continue;
+
+            var slot = Settings.FlaskBar[flask.Slot];
+            if (slot.Conditions != null && slot.Conditions.Count > 0)
+                continue;
+
+            var setup = FlaskBarSetup.ForFlask(flask);
+            slot.Conditions = setup.Conditions;
+            slot.MatchAny.Value = setup.MatchAny;
+            slot.Enabled.Value = setup.Enabled;
+        }
+
+        _barSeeded = true;
+        LogMessage("FlaskHelper: read the flask bar and wrote a condition for each flask.", 5);
+    }
+
+    private SlotState[] BuildSlotStates()
+    {
+        var states = new SlotState[Settings.FlaskBar.Length];
+        for (var i = 0; i < states.Length; i++)
+        {
+            var slot = Settings.FlaskBar[i];
+            states[i] = new SlotState
+            {
+                Enabled = slot.Enabled.Value,
+                SkipInBossMode = slot.SkipInBossMode.Value,
+                MatchAny = slot.MatchAny.Value,
+                ReservedUses = slot.ReservedUses.Value,
+                Conditions = slot.Conditions
+            };
+        }
+
+        return states;
+    }
+
+    private bool PressFlaskKey(int slot)
+    {
+        try
+        {
+            // One WM_KEYDOWN per use: two messages use the flask twice and SendInput is ignored.
+            Input.KeyDown(Settings.FlaskBar[slot].Hotkey.Value.Key, _windowHandle);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     private void RunSafetyLane()
     {
         try
@@ -107,17 +220,14 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 
             if (Settings.Safety.PanicKey.PressedOnce())
             {
-                FireSafety(RuleAction.LogOut, "panic key", "pressed");
+                FireSafety(SafetyAction.LogOut, "panic key", "pressed");
                 return;
             }
 
             if (!_safetyArmed)
                 return;
 
-            if (GameController.IsLoading)
-                return;
-
-            if (!GameController.Game.IngameState.ServerData.IsInGame)
+            if (GameController.IsLoading || !GameController.Game.IngameState.ServerData.IsInGame)
                 return;
 
             var player = GameController.Player;
@@ -153,9 +263,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
                 Flasks = SafetyNeedsFlasks() ? FlaskInventory.ReadAll(GameController, _data, null) : Array.Empty<FlaskView>()
             };
 
-            var decision = SafetyEngine.Evaluate(snapshot, Settings.Triggers, Settings.SafetyRules, view,
-                Environment.TickCount64, _data.Debuffs);
-
+            var decision = SafetyEngine.Evaluate(snapshot, BuildSafetyRules(), view, Environment.TickCount64, _data.Debuffs);
             if (!decision.Fire)
                 return;
 
@@ -166,7 +274,8 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
                     return;
 
                 _dryRunLogged[decision.RuleName ?? ""] = now;
-                LogMessage("FlaskHelper: dry run, would log out: " + decision.RuleName + " (" + decision.Detail + ")", 5);
+                LogMessage("FlaskHelper: dry run, would " + (decision.Action == SafetyAction.CloseClient ? "close the client" : "log out")
+                    + " via " + decision.RuleName + " (" + decision.Detail + ")", 5);
                 return;
             }
 
@@ -178,21 +287,36 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         }
     }
 
-    private bool SafetyNeedsFlasks()
+    private List<SafetyRuleState> BuildSafetyRules()
     {
-        var rules = Settings.SafetyRules;
-        if (rules == null || Settings.Triggers == null)
-            return false;
-
-        foreach (var rule in rules)
+        var rules = new List<SafetyRuleState>();
+        foreach (var rule in Settings.SafetyRules)
         {
-            if (rule?.TriggerIds == null)
+            if (rule == null)
                 continue;
 
-            foreach (var id in rule.TriggerIds)
+            rules.Add(new SafetyRuleState
             {
-                var trigger = FindTrigger(id);
-                if (trigger != null && trigger.Kind == TriggerKind.OutOfLifeFlasks)
+                Enabled = rule.Enabled.Value,
+                MatchAny = rule.MatchAny.Value,
+                Action = rule.Action,
+                Conditions = rule.Conditions
+            });
+        }
+
+        return rules;
+    }
+
+    private bool SafetyNeedsFlasks()
+    {
+        foreach (var rule in Settings.SafetyRules)
+        {
+            if (rule?.Conditions == null)
+                continue;
+
+            foreach (var condition in rule.Conditions)
+            {
+                if (condition != null && condition.Kind == TriggerKind.OutOfLifeFlasks)
                     return true;
             }
         }
@@ -200,12 +324,12 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         return false;
     }
 
-    private void FireSafety(RuleAction action, string ruleName, string detail)
+    private void FireSafety(SafetyAction action, string ruleName, string detail)
     {
         _safetyArmed = false;
         var pid = GameController.Window.Process.Id;
 
-        if (action == RuleAction.CloseClient)
+        if (action == SafetyAction.CloseClient)
         {
             LogMessage("FlaskHelper: " + ruleName + " (" + detail + "), closing the game client.", 10);
             try
@@ -224,94 +348,11 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         if (killed == 0)
         {
             LogError(rows.Count == 0
-                ? "FlaskHelper: " + ruleName + " fired but no established game connection was found. Autoquit did nothing."
+                ? "FlaskHelper: " + ruleName + " fired but no established game connection was found. Nothing happened."
                 : "FlaskHelper: " + ruleName + " fired but SetTcpEntry failed. Is the HUD running as administrator?", 10);
             return;
         }
 
-        LogMessage("FlaskHelper: logged out via " + ruleName + " (" + detail + "), dropped " + killed + " connection(s): " + string.Join("; ", rows), 10);
-    }
-
-    private void OnTick()
-    {
-        try
-        {
-            if (!Settings.Enable.Value)
-                return;
-
-            if (GameController.IsLoading)
-                return;
-
-            if (!GameController.Game.IngameState.ServerData.IsInGame)
-                return;
-
-            var player = GameController.Player;
-            if (player == null || player.Address == 0 || !player.IsValid)
-                return;
-
-            if (_inTown || (_inHideout && !Settings.General.EnableInHideout.Value))
-                return;
-
-            var snapshot = _snapshot.Build(GameController, _data, m => LogError(m, 10));
-            if (snapshot.Health.IsDead)
-                return;
-
-            var usage = new UsageView
-            {
-                DontUseWhileActive = Settings.Usage.DontUseWhileActive.Value,
-                InstantOverride = Settings.Usage.InstantOverride.Value,
-                MinMsBetweenUses = Settings.Usage.MinMsBetweenUses.Value,
-                LifeFlasksStayForLife = Settings.Usage.LifeFlasksStayForLife.Value
-            };
-
-            var slots = new SlotView[Settings.Slots.Length];
-            for (var i = 0; i < slots.Length; i++)
-            {
-                slots[i] = new SlotView
-                {
-                    Enabled = Settings.Slots[i].Enabled.Value,
-                    ReservedUses = Settings.Slots[i].ReservedUses.Value
-                };
-            }
-
-            var now = Environment.TickCount64;
-            var decision = RuleEngine.DecideFlask(snapshot, Settings.Triggers, Settings.Rules, slots, usage, now,
-                _lastUseMs, _lastFireMs, _bossMode, _data.Debuffs);
-
-            _lastDecision = decision;
-
-            if (decision.Slot is not int slot || slot < 0 || slot >= Settings.Slots.Length)
-                return;
-
-            _lastUseMs[slot] = now;
-            if (decision.RuleIndex is int ruleIndex && ruleIndex >= 0 && ruleIndex < _lastFireMs.Length)
-                _lastFireMs[ruleIndex] = now;
-
-            PressFlaskKey(slot);
-
-            if (Settings.General.Debug.Value)
-                LogMessage("FlaskHelper: " + decision.RuleName + " -> slot " + (slot + 1), 2);
-        }
-        catch (Exception e)
-        {
-            LogError("FlaskHelper: " + e.Message, 5);
-        }
-    }
-
-    private bool PressFlaskKey(int slot)
-    {
-        try
-        {
-            // One WM_KEYDOWN per use: two messages use the flask twice and SendInput is ignored.
-            Input.KeyDown(Settings.Slots[slot].Hotkey.Value.Key, _windowHandle);
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
+        LogMessage("FlaskHelper: logged out via " + ruleName + " (" + detail + "), dropped " + killed + " connection(s).", 10);
     }
 }
-
-
-

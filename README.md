@@ -1,50 +1,53 @@
 ﻿# FlaskHelper
 
-Flasks by rule, and a logout that actually works.
+Your flasks, with a condition on each one.
 
 ## What it is
 
-A flask routine you describe instead of configure: every flask decision is one
-rule, written as `when these things are true -> use this flask`. The numbers
-behind "these things" live once, in a trigger library, so changing what "low
-life" means changes it everywhere.
+Open the settings and you see the flasks that are actually in your bar. Each one is a
+card: what it is, how many uses it has, and the conditions that make it fire. The
+plugin reads the bar itself, so on first run every flask already has a sensible
+condition written from what it does - an instant life flask at 50% life, a regen life
+flask at 65%, a bleed flask on bleeding, a speed flask after you have been moving.
 
-## Rules
+There is no separate list of rules and no named triggers to keep in sync. A condition
+lives on the flask it belongs to; changing a number changes only that flask.
 
-- Rules run top to bottom. The first rule whose triggers all hold and whose
-  flask is actually usable acts; a rule with no usable flask passes to the
-  next one instead of starving the rest.
-- Triggers are ANDed. Write two rules for an OR (the shipped mana rules are
-  one for the percentage and one for the absolute floor).
-- Guards on each rule: instant-only / regen-only, ignore an active flask
-  effect, keep reserved uses, and skip in boss mode.
+## How a decision is made
+
+- Slot order is priority: the first flask in the bar whose conditions are met is used.
+- Several conditions on one flask are `any of these` or `all of these` (a toggle on
+  the card). Flasks that do two different jobs, like a bleed flask that also clears
+  corrupting blood, use `any`.
+- A flask is skipped when it has no charges above its reserved uses, when it was used
+  inside the global cooldown, or when its own effect is still running (instant flasks
+  ignore that last one if you allow it).
 
 ## Logout
 
-The safety lane is checked every frame, not on the flask tick. It arms only
-outside town, hideout and other peaceful areas, waits a grace period after an
-area change, fires at most once per area, and logs why it did nothing when it
-cannot act.
+The safety tab is checked every frame, not on the flask tick. It arms only outside
+town, hideout and other peaceful areas, waits a grace period after an area change,
+fires at most once per area, and logs why it did nothing when it cannot act.
 
 It needs the HUD to run as administrator: it drops the game's connection with
-`SetTcpEntry` on the established row only, which the game reads as a
-disconnect. Nothing external to install, no `cports.exe`.
+`SetTcpEntry` on the established row only, which the game reads as a disconnect.
+Nothing external to install.
 
-Dry run logs what it would do. The panic key works regardless of arming and
-dry run. Both shipped safety rules are off until you enable them.
+Dry run logs what it would do. The panic key works regardless of arming and dry run.
+Both shipped safety rules are off until you enable them.
 
 ## Data
 
-`FlaskData/` holds `flaskinfo.json`, `FlaskBuffDetails.json` and
-`debuffPanel.json` - the flask/mod/buff/debuff mapping the plugin reads. They
-ship with the plugin and stay next to it.
+`FlaskData/` holds `flaskinfo.json`, `FlaskBuffDetails.json` and `debuffPanel.json` -
+the flask/mod/buff/debuff mapping the plugin reads. They ship with the plugin and stay
+next to it.
 
 ## Tests
 
-`Tests/` is a framework-free console project over `Core/`, which has no
-ExileCore dependency:
+`Tests/` is a framework-free console project over `Core/`, which has no ExileCore
+dependency:
 
     dotnet run --project Tests -p:BaseIntermediateOutputPath=..\..\..\.build\fh-tests\obj\ -p:BaseOutputPath=..\..\..\.build\fh-tests\bin\
 
-Build it outside the plugin folder: the HUD compiles every `.cs` it finds
-under the plugin directory, generated `obj` files included.
+Build it outside the plugin folder: the HUD compiles every `.cs` it finds under the
+plugin directory, generated `obj` files included.
