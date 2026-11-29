@@ -8,7 +8,9 @@ public partial class FlaskHelper
     private static readonly Vector4 LiveColor = new(0.4f, 0.79f, 0.54f, 1f);
     private static readonly Vector4 DisabledColor = new(0.55f, 0.57f, 0.62f, 1f);
     private static readonly Vector4 ValueColor = new(0.72f, 0.68f, 1f, 1f);
-    private static readonly uint CardBorder = 0xFF46343A;
+
+    private const uint CardFill = 0xFF29221E;
+    private const uint CardBorder = 0xFF46343A;
 
     private void DrawFlasksTab()
     {
@@ -39,6 +41,10 @@ public partial class FlaskHelper
         var start = ImGui.GetCursorScreenPos();
         var lineX = ImGui.GetCursorPosX();
 
+        // Two channels: content on top, the card's own background and border underneath it.
+        drawList.ChannelsSplit(2);
+        drawList.ChannelsSetCurrent(1);
+
         slot.Enabled.Value = SquirrelUi.PillMini(slot.Enabled.Value, "on" + id, 18f);
         ImGui.SameLine();
         FlaskRows.Text(SquirrelUi.Muted, (index + 1).ToString());
@@ -55,57 +61,70 @@ public partial class FlaskHelper
             FlaskRows.Text(SquirrelUi.Muted, "empty slot");
         }
 
-        ImGui.SetCursorPosX(lineX);
-        FlaskRows.Hotkey(slot.Hotkey, "Hotkey:", "key" + id);
+        var headerBottom = ImGui.GetCursorScreenPos().Y + 3f;
 
-        if (profile == null)
+        try
         {
-            FlaskRows.Text(SquirrelUi.Muted, "This flask is read on the next tick, then its profile appears here.");
-            DrawCardOutline(drawList, start);
-            return;
-        }
+            ImGui.SetCursorPosX(lineX);
+            FlaskRows.Hotkey(slot.Hotkey, "Hotkey:", "key" + id);
 
-        ImGui.SetCursorPosX(lineX);
-        var reserved = profile.ReservedUses;
-        FlaskRows.IntSlider("Reserved uses", ref reserved, 0, 5, id + "_res",
-            "Uses kept back on the flask for manual use.");
-        profile.ReservedUses = reserved;
-
-        profile.BossMode = FlaskRows.Toggle("Boss mode", profile.BossMode, id + "_boss",
-            "Skip this flask while a boss is being fought. Bosses are detected from the game, not a hotkey.");
-
-        SquirrelUi.SectionHeader("Triggers");
-        ImGui.SetCursorPosX(lineX);
-        DrawAilmentRow(profile, id);
-
-        if (live.HasValue)
-        {
-            if (FlaskProfiles.OffersLife(live.Value))
-                DrawRow(profile, TriggerKind.LowLife, "Life below", id);
-
-            if (FlaskProfiles.OffersMana(live.Value))
+            if (profile == null)
             {
-                DrawRow(profile, TriggerKind.LowMana, "Mana below", id);
-                DrawRow(profile, TriggerKind.ManaBelowFlat, "Mana under", id);
+                FlaskRows.Text(SquirrelUi.Muted, "This flask is read on the next tick, then its profile appears here.");
+                return;
             }
 
-            if (FlaskProfiles.OffersMonsters(live.Value))
-                DrawRow(profile, TriggerKind.MonstersNearby, "Monsters nearby", id);
+            ImGui.SetCursorPosX(lineX);
+            var reserved = profile.ReservedUses;
+            FlaskRows.IntSlider("Reserved uses", ref reserved, 0, 5, id + "_res",
+                "Uses kept back on the flask for manual use.");
+            profile.ReservedUses = reserved;
 
-            if (FlaskProfiles.OffersMovement(live.Value))
-                DrawRow(profile, TriggerKind.MovingFor, "Moving for", id);
+            profile.BossMode = FlaskRows.Toggle("Boss mode", profile.BossMode, id + "_boss",
+                "Skip this flask while a boss is being fought. Bosses are detected from the game, not a hotkey.");
+
+            ImGui.SetCursorPosX(lineX);
+            DrawAilmentRow(profile, id);
+
+            if (live.HasValue)
+            {
+                if (FlaskProfiles.OffersLife(live.Value))
+                    DrawRow(profile, TriggerKind.LowLife, "Life below", id);
+
+                if (FlaskProfiles.OffersMana(live.Value))
+                {
+                    DrawRow(profile, TriggerKind.LowMana, "Mana below", id);
+                    DrawRow(profile, TriggerKind.ManaBelowFlat, "Mana under", id);
+                }
+
+                if (FlaskProfiles.OffersMonsters(live.Value))
+                    DrawRow(profile, TriggerKind.MonstersNearby, "Monsters nearby", id);
+
+                if (FlaskProfiles.OffersMovement(live.Value))
+                    DrawRow(profile, TriggerKind.MovingFor, "Moving for", id);
+            }
         }
-
-        DrawCardOutline(drawList, start);
+        finally
+        {
+            // A split channel must be merged even when drawing throws, or the draw list stays broken.
+            FinishCard(drawList, start, headerBottom);
+        }
     }
 
-    private static void DrawCardOutline(ImDrawListPtr drawList, Vector2 start)
+    /// <summary>Closes the card: background and border on the lower channel, then a gap before the next one.</summary>
+    private static void FinishCard(ImDrawListPtr drawList, Vector2 start, float headerBottom)
     {
-        drawList.AddRect(new Vector2(start.X - 6f, start.Y - 4f),
-            new Vector2(start.X + ImGui.GetContentRegionAvail().X + 6f, ImGui.GetCursorScreenPos().Y + 2f),
-            CardBorder, 4f, 1f);
+        var contentRight = start.X + ImGui.GetContentRegionAvail().X + 8f;
+        var min = new Vector2(start.X - 8f, start.Y - 8f);
+        var max = new Vector2(contentRight, ImGui.GetCursorScreenPos().Y + 8f);
 
-        ImGui.Dummy(new Vector2(0, 8f));
+        drawList.ChannelsSetCurrent(0);
+        drawList.AddRectFilled(min, max, CardFill, 6f);
+        drawList.AddRect(min, max, CardBorder, 6f, 1f);
+        drawList.AddLine(new Vector2(min.X + 2f, headerBottom), new Vector2(max.X - 2f, headerBottom), CardBorder, 1f);
+        drawList.ChannelsMerge();
+
+        ImGui.Dummy(new Vector2(0, 12f));
     }
 
     /// <summary>One condition row: a switch, a name, and the numbers that name reads.</summary>
@@ -121,8 +140,6 @@ public partial class FlaskHelper
         row.Enabled = SquirrelUi.PillMini(row.Enabled, "row" + rowId, 18f);
         ImGui.SameLine();
         FlaskRows.Text(row.Enabled ? SquirrelUi.Muted : DisabledColor, label);
-        ImGui.SameLine();
-        FlaskRows.Text(row.Enabled ? ValueColor : DisabledColor, TriggerLabels.Label(row));
 
         ImGui.SetCursorPosX(lineX);
         if (row.Enabled)

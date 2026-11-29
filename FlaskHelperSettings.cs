@@ -3,6 +3,7 @@ using System.Windows.Forms;
 using ExileCore.Shared.Attributes;
 using ExileCore.Shared.Interfaces;
 using ExileCore.Shared.Nodes;
+using Newtonsoft.Json;
 
 namespace FlaskHelper;
 
@@ -18,11 +19,17 @@ public class FlaskHelperSettings : ISettings
     public FlaskSlotSettings[] Slots { get; set; } = FlaskSlotSettings.CreateDefaults();
 
     /// <summary>One profile per flask base name, so swapping flasks keeps the settings.</summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public Dictionary<string, FlaskProfile> Profiles { get; set; } = new();
 
     public SafetySettings Safety { get; set; } = new();
 
-    public List<SafetyRuleSettings> SafetyRuleList { get; set; } = SafetyRuleSettings.CreateDefaults();
+    /// <summary>
+    /// Replace, not append: without this Newtonsoft merges the file's rules into the initializer's list,
+    /// so the list grew by two on every load.
+    /// </summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public List<SafetyRuleSettings> SafetyRuleList { get; set; } = new();
 
     /// <summary>Bumped when the settings shape changes; used to seed defaults exactly once.</summary>
     public int SchemaVersion { get; set; }

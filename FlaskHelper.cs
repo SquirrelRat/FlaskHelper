@@ -109,6 +109,10 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         if (Settings.SafetyRuleList == null)
             Settings.SafetyRuleList = new List<SafetyRuleSettings>();
 
+        var removed = RemoveDuplicateSafetyRules();
+        if (removed > 0)
+            LogMessage("FlaskHelper: removed " + removed + " duplicate safety rules left by an older load.", 5);
+
         // Defaults are seeded once, on the first run of this schema. After that an empty list means the
         // user deleted them, and they stay deleted.
         if (firstRun && Settings.SafetyRuleList.Count == 0)
@@ -122,6 +126,46 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 
         if (repaired)
             LogMessage("FlaskHelper: repaired an incomplete settings file.", 5);
+    }
+
+    /// <summary>
+    /// An earlier loader merged the settings file into the defaults, which stacked identical rules on
+    /// every load. Two rules that would behave identically are the same rule; keep the first.
+    /// </summary>
+    private int RemoveDuplicateSafetyRules()
+    {
+        var seen = new HashSet<string>();
+        var removed = 0;
+
+        for (var i = Settings.SafetyRuleList.Count - 1; i >= 0; i--)
+        {
+            var rule = Settings.SafetyRuleList[i];
+            var key = SafetySignature(rule);
+            if (seen.Add(key))
+                continue;
+
+            Settings.SafetyRuleList.RemoveAt(i);
+            removed++;
+        }
+
+        return removed;
+    }
+
+    private static string SafetySignature(SafetyRuleSettings rule)
+    {
+        var parts = new List<string> { rule.Action.ToString(), rule.MatchAny.Value ? "any" : "all" };
+        foreach (var condition in rule.Conditions)
+        {
+            if (condition == null)
+                continue;
+
+            parts.Add(condition.Kind + ":" + condition.Percent + ":" + condition.FlatValue + ":" + condition.MinStacks
+                      + ":" + condition.Count + ":" + condition.Distance + ":" + condition.Ms
+                      + ":" + condition.CountNormal + condition.CountMagic + condition.CountRare + condition.CountUnique);
+        }
+
+        parts.Sort(StringComparer.Ordinal);
+        return string.Join("|", parts);
     }
 
     public override void AreaChange(AreaInstance area)

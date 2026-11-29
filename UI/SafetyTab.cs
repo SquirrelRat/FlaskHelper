@@ -82,11 +82,17 @@ public partial class FlaskHelper
             var id = "srule" + i;
             var start = ImGui.GetCursorScreenPos();
             var lineX = ImGui.GetCursorPosX();
+            var drawListCard = ImGui.GetWindowDrawList();
+
+            drawListCard.ChannelsSplit(2);
+            drawListCard.ChannelsSetCurrent(1);
 
             rule.Enabled.Value = SquirrelUi.PillMini(rule.Enabled.Value, "on" + id, 18f);
             ImGui.SameLine();
-            ImGui.TextColored(SquirrelUi.Muted, (i + 1).ToString());
+            FlaskRows.Text(SquirrelUi.Muted, (i + 1).ToString());
             ImGui.SameLine();
+
+            var headerBottom = ImGui.GetCursorScreenPos().Y + 3f;
 
             var actionIndex = rule.Action == SafetyAction.CloseClient ? 1 : 0;
             ImGui.SetNextItemWidth(130);
@@ -100,12 +106,7 @@ public partial class FlaskHelper
             ImGui.SetCursorPosX(lineX);
             DrawConditions(rule.Conditions, id, true, rule.MatchAny);
 
-            var end = ImGui.GetCursorScreenPos();
-            var min = new Vector2(start.X - 6f, start.Y - 4f);
-            var max = new Vector2(start.X + ImGui.GetContentRegionAvail().X + 6f, end.Y + 2f);
-            drawList.AddRect(min, max, SafetyBorder, 4f, 1f);
-
-            ImGui.Dummy(new Vector2(0, 8f));
+            FinishCard(drawListCard, start, headerBottom);
         }
 
         if (remove >= 0)
