@@ -37,8 +37,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         if (Settings.FlaskBar == null || Settings.FlaskBar.Length != 5)
             Settings.FlaskBar = FlaskSlotSettings.CreateDefaults();
 
-        if (Settings.SafetyRules == null || Settings.SafetyRules.Count == 0)
-            Settings.SafetyRules = SafetyRuleSettings.CreateDefaults();
+        SanitizeSafetyRules();
 
         Input.RegisterKey(Settings.General.BossingModeHotkey.Value);
         Settings.General.BossingModeHotkey.OnValueChanged += () => Input.RegisterKey(Settings.General.BossingModeHotkey.Value);
@@ -66,6 +65,24 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     public override void EntityAdded(Entity entityWrapper) => _snapshot.AddEntity(entityWrapper);
 
     public override void EntityRemoved(Entity entityWrapper) => _snapshot.RemoveEntity(entityWrapper);
+
+    /// <summary>
+    /// Drops rules that cannot run - an unknown action or an empty condition list - so a settings file
+    /// written by an older model cannot leave dead cards behind.
+    /// </summary>
+    private void SanitizeSafetyRules()
+    {
+        Settings.SafetyRuleList?.RemoveAll(rule =>
+            rule == null
+            || rule.Enabled == null
+            || rule.MatchAny == null
+            || rule.Conditions == null
+            || rule.Conditions.Count == 0
+            || !System.Enum.IsDefined(typeof(SafetyAction), rule.Action));
+
+        if (Settings.SafetyRuleList == null || Settings.SafetyRuleList.Count == 0)
+            Settings.SafetyRuleList = SafetyRuleSettings.CreateDefaults();
+    }
 
     public override void AreaChange(AreaInstance area)
     {
@@ -290,7 +307,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     private List<SafetyRuleState> BuildSafetyRules()
     {
         var rules = new List<SafetyRuleState>();
-        foreach (var rule in Settings.SafetyRules)
+        foreach (var rule in Settings.SafetyRuleList)
         {
             if (rule == null)
                 continue;
@@ -309,7 +326,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 
     private bool SafetyNeedsFlasks()
     {
-        foreach (var rule in Settings.SafetyRules)
+        foreach (var rule in Settings.SafetyRuleList)
         {
             if (rule?.Conditions == null)
                 continue;
@@ -356,3 +373,4 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         LogMessage("FlaskHelper: logged out via " + ruleName + " (" + detail + "), dropped " + killed + " connection(s).", 10);
     }
 }
+

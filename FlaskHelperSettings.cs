@@ -19,7 +19,7 @@ public class FlaskHelperSettings : ISettings
 
     public SafetySettings Safety { get; set; } = new();
 
-    public List<SafetyRuleSettings> SafetyRules { get; set; } = SafetyRuleSettings.CreateDefaults();
+    public List<SafetyRuleSettings> SafetyRuleList { get; set; } = SafetyRuleSettings.CreateDefaults();
 }
 
 public class FlaskSlotSettings

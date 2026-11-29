@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Numerics;
 
 namespace FlaskHelper;
@@ -7,6 +6,7 @@ namespace FlaskHelper;
 public partial class FlaskHelper
 {
     private static readonly Vector4 LiveColor = new(0.4f, 0.79f, 0.54f, 1f);
+    private static readonly uint CardBorder = 0xFF46343A;
 
     private void DrawFlasksTab()
     {
@@ -18,22 +18,14 @@ public partial class FlaskHelper
             return;
 
         for (var i = 0; i < slots.Length; i++)
-        {
-            var slot = slots[i];
-            var live = FindLive(flasks, i);
-            DrawFlaskCard(slot, i, live);
-        }
+            DrawFlaskCard(slots[i], i, FindLive(flasks, i));
     }
 
     private void DrawFlaskCard(FlaskSlotSettings slot, int index, FlaskView? live)
     {
         var id = "slot" + index;
-        var open = slot.Conditions != null && slot.Conditions.Count > 0;
-        var height = open ? 84f + slot.Conditions.Count * 26f : 58f;
-
-        ImGui.BeginChild("##flaskCard" + id, new Vector2(0, height), ImGuiChildFlags.Borders,
-            ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-
+        var drawList = ImGui.GetWindowDrawList();
+        var start = ImGui.GetCursorScreenPos();
         var lineX = ImGui.GetCursorPosX();
 
         // Header: what is actually in the slot right now.
@@ -54,7 +46,6 @@ public partial class FlaskHelper
             ImGui.TextColored(SquirrelUi.Muted, "empty slot");
         }
 
-        // Footer controls: how the plugin presses it and what it may spend.
         ImGui.SetCursorPosX(lineX);
         FlaskRows.Hotkey(slot.Hotkey, "Key", "key" + id);
 
@@ -69,11 +60,20 @@ public partial class FlaskHelper
         ImGui.SetCursorPosX(lineX);
         DrawConditions(slot.Conditions, id, true, slot.MatchAny);
 
-        ImGui.EndChild();
+        // Outline drawn after the content, so a tall card can never clip its own controls.
+        var end = ImGui.GetCursorScreenPos();
+        var min = new Vector2(start.X - 6f, start.Y - 4f);
+        var max = new Vector2(start.X + ImGui.GetContentRegionAvail().X + 6f, end.Y + 2f);
+        drawList.AddRect(min, max, CardBorder, 4f, 1f);
+
+        ImGui.Dummy(new Vector2(0, 8f));
     }
 
     private static FlaskView? FindLive(IReadOnlyList<FlaskView> flasks, int slot)
     {
+        if (flasks == null)
+            return null;
+
         for (var i = 0; i < flasks.Count; i++)
         {
             if (flasks[i].Slot == slot)
@@ -91,16 +91,16 @@ public partial class FlaskHelper
         if (flask.HasAction(FlaskActions.Mana))
             return flask.Instant ? "mana, instant" : "mana, regen";
 
+        if (flask.HasAction(FlaskActions.Defense)) return "defence";
+        if (flask.HasAction(FlaskActions.OffenseAndSpeedrun)) return "silver";
+        if (flask.HasAction(FlaskActions.Offense)) return "offence";
+        if (flask.HasAction(FlaskActions.Speedrun)) return "speed";
         if (flask.HasAction(FlaskActions.BleedImmune)) return "bleed immune";
         if (flask.HasAction(FlaskActions.FreezeImmune)) return "freeze immune";
         if (flask.HasAction(FlaskActions.IgniteImmune)) return "ignite immune";
         if (flask.HasAction(FlaskActions.ShockImmune)) return "shock immune";
         if (flask.HasAction(FlaskActions.PoisonImmune)) return "poison immune";
         if (flask.HasAction(FlaskActions.CurseImmune)) return "curse immune";
-        if (flask.HasAction(FlaskActions.Defense)) return "defence";
-        if (flask.HasAction(FlaskActions.Speedrun)) return "speed";
-        if (flask.HasAction(FlaskActions.OffenseAndSpeedrun)) return "silver";
-        if (flask.HasAction(FlaskActions.Offense)) return "offence";
         return "utility";
     }
 }

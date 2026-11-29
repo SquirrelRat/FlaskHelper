@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using ExileCore.Shared.Nodes;
 
 namespace FlaskHelper;
 
@@ -10,6 +11,7 @@ public partial class FlaskHelper
     private static readonly string[] SafetyActionNames = { "Log out", "Close client" };
     private static readonly Vector4 GoodColor = new(0.4f, 0.79f, 0.54f, 1f);
     private static readonly Vector4 BadColor = new(0.88f, 0.35f, 0.35f, 1f);
+    private static readonly uint SafetyBorder = 0xFF46343A;
 
     private string _connectionReport;
 
@@ -51,11 +53,11 @@ public partial class FlaskHelper
         var addX = ImGui.GetCursorPosX();
         if (SquirrelUi.ActionButton("Add safety rule", "safAdd", 0))
         {
-            Settings.SafetyRules.Add(new SafetyRuleSettings
+            Settings.SafetyRuleList.Add(new SafetyRuleSettings
             {
-                Enabled = new ExileCore.Shared.Nodes.ToggleNode(true),
+                Enabled = new ToggleNode(true),
                 Action = SafetyAction.LogOut,
-                MatchAny = new ExileCore.Shared.Nodes.ToggleNode(true),
+                MatchAny = new ToggleNode(true),
                 Conditions = new List<TriggerInstance> { new() { Kind = TriggerKind.LowLife, Percent = 30 } }
             });
         }
@@ -64,11 +66,13 @@ public partial class FlaskHelper
 
     private void DrawSafetyRules()
     {
-        var rules = Settings.SafetyRules;
+        var rules = Settings.SafetyRuleList;
         if (rules == null)
             return;
 
+        var drawList = ImGui.GetWindowDrawList();
         var remove = -1;
+
         for (var i = 0; i < rules.Count; i++)
         {
             var rule = rules[i];
@@ -76,11 +80,9 @@ public partial class FlaskHelper
                 continue;
 
             var id = "srule" + i;
-            var height = 60f + Math.Max(1, rule.Conditions?.Count ?? 0) * 26f;
-            ImGui.BeginChild("##" + id, new Vector2(0, height), ImGuiChildFlags.Borders,
-                ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
-
+            var start = ImGui.GetCursorScreenPos();
             var lineX = ImGui.GetCursorPosX();
+
             rule.Enabled.Value = SquirrelUi.PillMini(rule.Enabled.Value, "on" + id, 18f);
             ImGui.SameLine();
             ImGui.TextColored(SquirrelUi.Muted, (i + 1).ToString());
@@ -98,7 +100,12 @@ public partial class FlaskHelper
             ImGui.SetCursorPosX(lineX);
             DrawConditions(rule.Conditions, id, true, rule.MatchAny);
 
-            ImGui.EndChild();
+            var end = ImGui.GetCursorScreenPos();
+            var min = new Vector2(start.X - 6f, start.Y - 4f);
+            var max = new Vector2(start.X + ImGui.GetContentRegionAvail().X + 6f, end.Y + 2f);
+            drawList.AddRect(min, max, SafetyBorder, 4f, 1f);
+
+            ImGui.Dummy(new Vector2(0, 8f));
         }
 
         if (remove >= 0)
