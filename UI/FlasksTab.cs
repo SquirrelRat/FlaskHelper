@@ -88,12 +88,43 @@ public partial class FlaskHelper
         ImGui.SetCursorScreenPos(rowEnd);
 
         if (expanded)
-        {
-            ImGui.SetCursorPosX(lineX + 20f);
-            DrawFlaskEditor(index, live, profile);
-        }
+            DrawExpandedPanel(index, live, profile, lineX);
 
         ImGui.Separator();
+    }
+
+    private const uint PanelFill = 0xFF2C2420;
+    private const uint PanelBorder = 0xFF46343A;
+
+    /// <summary>
+    /// The open block sits in its own inset panel so it stops blending into the settings background.
+    /// Drawn on a second draw-list channel, underneath the controls.
+    /// </summary>
+    private void DrawExpandedPanel(int index, FlaskView? live, FlaskProfile profile, float lineX)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        var width = ImGui.GetContentRegionAvail().X;
+        var panelStart = ImGui.GetCursorScreenPos();
+        var panelLeft = panelStart.X + 10f;
+        var panelRight = panelStart.X + width - 4f;
+
+        ImGui.SetCursorScreenPos(new Vector2(panelLeft + 10f, panelStart.Y + 8f));
+
+        drawList.ChannelsSplit(2);
+        drawList.ChannelsSetCurrent(1);
+        try
+        {
+            DrawFlaskEditor(index, live, profile);
+        }
+        finally
+        {
+            var bottom = ImGui.GetCursorScreenPos().Y + 8f;
+            drawList.ChannelsSetCurrent(0);
+            drawList.AddRectFilled(new Vector2(panelLeft, panelStart.Y), new Vector2(panelRight, bottom), PanelFill, 6f);
+            drawList.AddRect(new Vector2(panelLeft, panelStart.Y), new Vector2(panelRight, bottom), PanelBorder, 6f, 1f);
+            drawList.ChannelsMerge();
+            ImGui.SetCursorScreenPos(new Vector2(panelStart.X, bottom));
+        }
     }
 
     private void DrawFlaskEditor(int index, FlaskView? live, FlaskProfile profile)

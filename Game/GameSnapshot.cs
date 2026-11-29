@@ -89,12 +89,13 @@ public sealed class GameSnapshot
 
             var life = monster.GetComponent<Life>();
             var tier = ConvertTier(magic.Rarity);
+            var lifeFraction = life == null || life.MaxHP <= 0 ? 1f : life.CurHP / (float)life.MaxHP;
 
             result.Add(new MonsterView
             {
                 Tier = tier,
                 DistanceSquared = distanceSquared,
-                IsFullHealthUnique = tier == MonsterTier.Unique && (life == null || life.HPPercentage > 0.995),
+                IsFullHealthUnique = tier == MonsterTier.Unique && lifeFraction > 0.995,
                 IsUnattackable = !IsAttackable(monster)
             });
         }
