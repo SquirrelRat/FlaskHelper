@@ -97,7 +97,7 @@ internal static class FlaskRows
         bool hovered = ImGui.IsItemHovered();
 
         ImGui.SetCursorScreenPos(start + new Vector2N(44f, (rowH - lineH) * 0.5f));
-        ImGui.TextColored(hovered ? new Vector4(1f, 1f, 1f, 1f) : UiHelpers.Muted, label);
+        ImGui.TextColored(hovered ? new Vector4(1f, 1f, 1f, 1f) : UiHelpers.Muted, (label ?? "").Replace("%", "%%"));
         if (help != null)
         {
             ImGui.SetCursorScreenPos(start + new Vector2N(44f + ImGui.CalcTextSize(label).X + 8f, (rowH - lineH) * 0.5f));
@@ -236,6 +236,7 @@ internal static class FlaskRows
         return true;
     }
 }
+
 
 
 

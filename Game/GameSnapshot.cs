@@ -24,10 +24,15 @@ public sealed class GameSnapshot
     // and a list it holds stays valid while the render thread builds the next one.
     private volatile List<MonsterView> _monsters = new();
     private volatile List<FlaskView> _flasks = new();
+    private volatile PlayerSnapshot _latest = new();
     private long _monstersRefreshedAt;
     private long _flasksRefreshedAt;
+    private long _snapshotRefreshedAt;
 
     public IReadOnlyList<FlaskView> Flasks => _flasks;
+
+    /// <summary>The state the rules read. Built here, on the render thread, so nothing else reads entities.</summary>
+    public PlayerSnapshot Latest => _latest;
 
     public void ClearArea()
     {
@@ -56,6 +61,12 @@ public sealed class GameSnapshot
         {
             _flasksRefreshedAt = nowMs;
             _flasks = FlaskInventory.ReadAll(gameController, data, null);
+        }
+
+        if (nowMs - _snapshotRefreshedAt >= 80)
+        {
+            _snapshotRefreshedAt = nowMs;
+            _latest = Build(gameController);
         }
     }
 
@@ -103,7 +114,7 @@ public sealed class GameSnapshot
         return result;
     }
 
-    public PlayerSnapshot Build(ExileCore.GameController gameController, FlaskDataFiles data, Action<string> log)
+    private PlayerSnapshot Build(ExileCore.GameController gameController)
     {
         var player = gameController?.Player;
         if (player == null || player.Address == 0 || !player.IsValid)

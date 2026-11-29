@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace FlaskHelper;
 
@@ -104,7 +104,7 @@ public static class FlaskBarEngine
 
             slots[slot] = new SlotState
             {
-                Enabled = slotEnabled[slot] && profile != null && profile.Enabled,
+                Enabled = slotEnabled[slot] && profile != null,
                 SkipInBossMode = profile != null && profile.BossMode,
                 MatchAny = true,
                 ReservedUses = profile?.ReservedUses ?? 0,
@@ -203,3 +203,4 @@ public static class FlaskBarEngine
         return string.Join(state.MatchAny ? " or " : " and ", parts);
     }
 }
+

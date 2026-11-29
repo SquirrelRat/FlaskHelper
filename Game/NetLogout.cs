@@ -14,8 +14,14 @@ public sealed class TcpRow
     public uint State { get; init; }
     public uint OwningPid { get; init; }
 
-    public string RemoteText => RemoteAddressRaw + ":" + Port(RemotePortRaw);
-    public string LocalText => LocalAddressRaw + ":" + Port(LocalPortRaw);
+    public string RemoteAddress => Quad(RemoteAddressRaw);
+    public string LocalAddress => Quad(LocalAddressRaw);
+    public string RemoteText => RemoteAddress + ":" + Port(RemotePortRaw);
+    public string LocalText => LocalAddress + ":" + Port(LocalPortRaw);
+
+    /// <summary>Dotted quad, so the logged row is readable instead of a raw dword.</summary>
+    public static string Quad(uint address)
+        => (address & 0xFF) + "." + ((address >> 8) & 0xFF) + "." + ((address >> 16) & 0xFF) + "." + ((address >> 24) & 0xFF);
 
     public override string ToString()
         => "pid " + OwningPid + " " + LocalText + " -> " + RemoteText + " state " + State;
@@ -87,6 +93,15 @@ public static class NetLogout
         try
         {
             result = GetExtendedTcpTable(buffer, ref size, false, AfInet, TcpTableOwnerPidAll);
+
+            // The table can grow between the sizing call and the read; ask once more before giving up.
+            if (result == NotEnoughBuffer)
+            {
+                Marshal.FreeHGlobal(buffer);
+                buffer = Marshal.AllocHGlobal(size);
+                result = GetExtendedTcpTable(buffer, ref size, false, AfInet, TcpTableOwnerPidAll);
+            }
+
             if (result != 0)
                 return rows;
 
@@ -131,7 +146,7 @@ public static class NetLogout
         error = null;
         if (rows.Count == 0)
         {
-            error = "no established connection for the game process";
+            error = "no IPv4 established connection found for the game process (the table may have changed; try again)";
             return 0;
         }
 

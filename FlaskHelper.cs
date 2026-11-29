@@ -26,8 +26,6 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     private bool _logoutBrokenLogged;
 
     // The render thread owns these; the coroutine only reads the references.
-    private volatile PlayerSnapshot _lastSnapshot = new();
-    private long _lastSnapshotAt;
     private volatile SlotState[] _slotStates = Array.Empty<SlotState>();
     private long _slotStatesBuiltAt;
 
@@ -109,9 +107,13 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         if (Settings.SafetyRuleList == null)
             Settings.SafetyRuleList = new List<SafetyRuleSettings>();
 
-        var removed = RemoveDuplicateSafetyRules();
-        if (removed > 0)
-            LogMessage("FlaskHelper: removed " + removed + " duplicate safety rules left by an older load.", 5);
+        // Dedupe is a migration repair only: under the current schema a duplicate is the user's.
+        if (firstRun)
+        {
+            var removed = RemoveDuplicateSafetyRules();
+            if (removed > 0)
+                LogMessage("FlaskHelper: removed " + removed + " duplicate safety rules left by an older load.", 5);
+        }
 
         // Defaults are seeded once, on the first run of this schema. After that an empty list means the
         // user deleted them, and they stay deleted.
@@ -161,7 +163,8 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 
             parts.Add(condition.Kind + ":" + condition.Percent + ":" + condition.FlatValue + ":" + condition.MinStacks
                       + ":" + condition.Count + ":" + condition.Distance + ":" + condition.Ms
-                      + ":" + condition.CountNormal + condition.CountMagic + condition.CountRare + condition.CountUnique);
+                      + ":" + condition.CountNormal + condition.CountMagic + condition.CountRare + condition.CountUnique
+                      + ":" + condition.OnlyAttackable + condition.IgnoreFullHealthUniques);
         }
 
         parts.Sort(StringComparer.Ordinal);
@@ -236,7 +239,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             if (string.IsNullOrEmpty(key))
                 continue;
 
-            if (!Settings.Profiles.TryGetValue(key, out var profile))
+            if (!Settings.Profiles.TryGetValue(key, out var profile) || profile == null)
             {
                 Settings.Profiles[key] = FlaskProfiles.Create(flask);
                 LogMessage("FlaskHelper: wrote a profile for " + key, 5);
@@ -267,9 +270,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             if (player == null || player.Address == 0 || !player.IsValid)
                 return;
 
-            var snapshot = _snapshot.Build(GameController, _data, null);
-            _lastSnapshot = snapshot;
-            _lastSnapshotAt = Environment.TickCount64;
+            var snapshot = _snapshot.Latest;
 
             if (snapshot.Health.IsDead)
                 return;
@@ -332,14 +333,14 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     {
         try
         {
-            if (!Settings.Safety.Enabled.Value)
-                return;
-
             if (Settings.Safety.PanicKey.PressedOnce())
             {
                 FireSafety(SafetyAction.LogOut, "panic key", "pressed");
                 return;
             }
+
+            if (!Settings.Safety.Enabled.Value)
+                return;
 
             if (!_safetyArmed)
                 return;
@@ -358,9 +359,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
                 IsLoading = false
             };
 
-            var snapshot = _lastSnapshot;
-            if (snapshot == null || Environment.TickCount64 - _lastSnapshotAt > 500)
-                snapshot = BuildSafetySnapshot();
+            var snapshot = _snapshot.Latest;
 
             if (snapshot == null || snapshot.Health.IsDead)
                 return;
@@ -390,32 +389,6 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         }
     }
 
-    /// <summary>Fallback when the coroutine has not produced a snapshot yet: health and flasks only.</summary>
-    private PlayerSnapshot BuildSafetySnapshot()
-    {
-        var player = GameController.Player;
-        if (player == null || player.Address == 0 || !player.IsValid)
-            return null;
-
-        var life = player.GetComponent<ExileCore.PoEMemory.Components.Life>();
-        if (life == null)
-            return null;
-
-        return new PlayerSnapshot
-        {
-            Health = new HealthView
-            {
-                LifePercent = life.CurHP / (float)Math.Max(1, life.MaxHP) * 100f,
-                EsPercent = life.MaxES > 0 ? life.ESPercentage * 100f : 0f,
-                HasEnergyShield = life.MaxES > 0,
-                ManaPercent = life.MPPercentage * 100f,
-                ManaValue = life.CurMana,
-                IsDead = life.CurHP <= 0
-            },
-            Flasks = _snapshot.Flasks
-        };
-    }
-
     private List<SafetyRuleState> BuildSafetyRules()
     {
         var rules = new List<SafetyRuleState>();
@@ -441,13 +414,14 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         if (action == SafetyAction.CloseClient)
         {
             LogMessage("FlaskHelper: " + ruleName + " (" + detail + "), closing the game client.", 10);
-            _safetyArmed = false;
             try
             {
                 GameController.Window.Process.Kill();
+                _safetyArmed = false;
             }
             catch (Exception e)
             {
+                // Stay armed so the rule can try again rather than spending the area's only shot.
                 LogError("FlaskHelper: could not close the client: " + e.Message, 10);
             }
 
@@ -479,7 +453,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         }
 
         _safetyArmed = false;
-        LogMessage("FlaskHelper: logged out via " + ruleName + " (" + detail + "), dropped " + killed
-                   + " connection(s): " + string.Join("; ", rows), 10);
+        LogMessage("FlaskHelper: logged out via " + ruleName + " (" + detail + "), dropped " + killed + " of "
+                   + rows.Count + " connection(s): " + string.Join("; ", rows), 10);
     }
 }

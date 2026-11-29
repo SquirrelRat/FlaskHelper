@@ -12,16 +12,21 @@ public class FlaskHelperSettings : ISettings
     [Menu("Enable")]
     public ToggleNode Enable { get; set; } = new(false);
 
+    [IgnoreMenu]
     public GeneralSettings General { get; set; } = new();
+    [IgnoreMenu]
     public UsageSettings Usage { get; set; } = new();
 
     /// <summary>Key and switch per flask slot. Everything else belongs to the flask type.</summary>
+    [IgnoreMenu]
     public FlaskSlotSettings[] Slots { get; set; } = FlaskSlotSettings.CreateDefaults();
 
     /// <summary>One profile per flask base name, so swapping flasks keeps the settings.</summary>
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    [IgnoreMenu]
     public Dictionary<string, FlaskProfile> Profiles { get; set; } = new();
 
+    [IgnoreMenu]
     public SafetySettings Safety { get; set; } = new();
 
     /// <summary>
@@ -29,9 +34,11 @@ public class FlaskHelperSettings : ISettings
     /// so the list grew by two on every load.
     /// </summary>
     [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    [IgnoreMenu]
     public List<SafetyRuleSettings> SafetyRuleList { get; set; } = new();
 
     /// <summary>Bumped when the settings shape changes; used to seed defaults exactly once.</summary>
+    [IgnoreMenu]
     public int SchemaVersion { get; set; }
 }
 

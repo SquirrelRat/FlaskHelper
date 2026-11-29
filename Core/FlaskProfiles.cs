@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 
 namespace FlaskHelper;
 
@@ -8,10 +8,15 @@ namespace FlaskHelper;
 /// </summary>
 public sealed class FlaskProfile
 {
-    public bool Enabled { get; set; } = true;
     public int ReservedUses { get; set; }
     public bool BossMode { get; set; }
     public List<TriggerInstance> Rows { get; set; } = new();
+
+    /// <summary>
+    /// Rows the user deleted. Without this the seeding pass would put a seeded row straight back
+    /// the next time it ran, which made ailments impossible to remove.
+    /// </summary>
+    public List<TriggerKind> RemovedRows { get; set; } = new();
 }
 
 public static class FlaskProfiles
@@ -83,7 +88,6 @@ public static class FlaskProfiles
         if (OffersMovement(flask))
             profile.Rows.Add(new TriggerInstance { Kind = TriggerKind.MovingFor, Ms = 1500, Enabled = false });
 
-        profile.Enabled = profile.Rows.Count > 0;
         return profile;
     }
 
@@ -98,8 +102,13 @@ public static class FlaskProfiles
 
         foreach (var row in seeded.Rows)
         {
-            if (FindRow(profile, row.Kind) == null)
-                profile.Rows.Add(row);
+            if (FindRow(profile, row.Kind) != null)
+                continue;
+
+            if (profile.RemovedRows != null && profile.RemovedRows.Contains(row.Kind))
+                continue;
+
+            profile.Rows.Add(row);
         }
     }
 
@@ -122,6 +131,9 @@ public static class FlaskProfiles
         if (profile?.Rows == null || row == null)
             return;
 
+        // Re-adding a row the user deleted clears the tombstone, or seeding would fight the user.
+        profile.RemovedRows?.RemoveAll(kind => kind == row.Kind);
+
         for (var i = 0; i < profile.Rows.Count; i++)
         {
             if (profile.Rows[i] != null && profile.Rows[i].Kind == row.Kind)
@@ -135,7 +147,16 @@ public static class FlaskProfiles
     }
 
     public static void Remove(FlaskProfile profile, TriggerKind kind)
-        => profile?.Rows?.RemoveAll(row => row == null || row.Kind == kind);
+    {
+        if (profile?.Rows == null)
+            return;
+
+        profile.Rows.RemoveAll(row => row == null || row.Kind == kind);
+
+        profile.RemovedRows ??= new List<TriggerKind>();
+        if (!profile.RemovedRows.Contains(kind))
+            profile.RemovedRows.Add(kind);
+    }
 
     public static List<TriggerInstance> EnabledRows(FlaskProfile profile)
     {
@@ -174,3 +195,4 @@ public static class FlaskProfiles
         }
     }
 }
+

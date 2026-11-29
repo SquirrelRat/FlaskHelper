@@ -13,7 +13,7 @@ public partial class FlaskHelper
 
     private void DrawFlasksTab()
     {
-        FlaskRows.Text(SquirrelUi.Muted, "Your flasks, top to bottom is priority. Click edit to change a flask's triggers.");
+        FlaskRows.Text(SquirrelUi.Muted, "Your flasks, top to bottom is priority. Click a flask to change its triggers.");
 
         var flasks = _snapshot.Flasks;
         var slots = Settings.Slots;
@@ -22,7 +22,9 @@ public partial class FlaskHelper
 
         if (flasks == null || flasks.Count == 0)
         {
-            FlaskRows.Text(SquirrelUi.Muted, "Waiting for the game to report your flasks.");
+            FlaskRows.Text(SquirrelUi.Muted, Settings.Enable.Value
+                ? "Waiting for the game to report your flasks."
+                : "FlaskHelper is off. Turn it on in the General tab.");
             return;
         }
 
@@ -78,7 +80,9 @@ public partial class FlaskHelper
             ImGui.SameLine();
             FlaskRows.Text(DisabledColor, "|");
             ImGui.SameLine();
-            FlaskRows.Text(profile != null ? SquirrelUi.Muted : DisabledColor, Summary(profile));
+
+            var summaryWidth = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - ImGui.GetCursorPosX() - 70f;
+            FlaskRows.Text(profile != null ? SquirrelUi.Muted : DisabledColor, Truncate(Summary(profile), summaryWidth));
 
             // Key and the open/closed marker sit against the right edge.
             var rightX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 64f;
@@ -169,7 +173,7 @@ public partial class FlaskHelper
             "Skip this flask while a boss is being fought. Bosses are detected from the game, not a hotkey.");
 
         ImGui.SetCursorPosX(lineX);
-        FlaskRows.Text(DisabledColor, "TRIGGERS");
+        SquirrelUi.SectionHeader("Triggers");
 
         ImGui.SetCursorPosX(lineX);
         DrawAilmentRow(profile, id);
@@ -306,6 +310,22 @@ public partial class FlaskHelper
         }
 
         return null;
+    }
+
+    /// <summary>Clips a one-line summary so the row can never wrap into the row beneath it.</summary>
+    private static string Truncate(string text, float maxWidth)
+    {
+        if (string.IsNullOrEmpty(text) || maxWidth <= 0f)
+            return "";
+
+        if (ImGui.CalcTextSize(text).X <= maxWidth)
+            return text;
+
+        var cut = text;
+        while (cut.Length > 1 && ImGui.CalcTextSize(cut + "..").X > maxWidth)
+            cut = cut.Substring(0, cut.Length - 1);
+
+        return cut.Length > 1 ? cut + ".." : "";
     }
 
     private static string RoleText(FlaskView flask)
