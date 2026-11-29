@@ -40,58 +40,76 @@ public partial class FlaskHelper
         var expanded = _expandedSlot == index;
         var rowStart = ImGui.GetCursorScreenPos();
         var rowWidth = ImGui.GetContentRegionAvail().X;
+        var rowHeight = ImGui.GetTextLineHeight() + 8f;
         var lineX = ImGui.GetCursorPosX();
 
-        slot.Enabled.Value = SquirrelUi.PillMini(slot.Enabled.Value, "on" + id, 18f);
-        ImGui.SameLine();
-        FlaskRows.Text(SquirrelUi.Muted, (index + 1).ToString());
-        ImGui.SameLine();
-
-        if (live.HasValue)
-        {
-            FlaskRows.Text(LiveColor, live.Value.BaseName);
-            ImGui.SameLine();
-            FlaskRows.Text(SquirrelUi.Muted, RoleText(live.Value) + ", " + live.Value.UsesLeft + " uses");
-        }
-        else
-        {
-            FlaskRows.Text(SquirrelUi.Muted, "empty slot");
-        }
-
-        ImGui.SameLine();
-        FlaskRows.Text(DisabledColor, "|");
-        ImGui.SameLine();
-        FlaskRows.Text(profile != null ? SquirrelUi.Muted : DisabledColor, Summary(profile));
-
-        // Key and the open/closed marker sit against the right edge.
-        var rightX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 64f;
-        if (rightX > ImGui.GetCursorPosX() + 12f)
-            ImGui.SameLine(rightX);
-
-        ImGui.TextColored(DisabledColor, slot.Hotkey.Value.Key.ToString());
-        ImGui.SameLine();
-        ImGui.TextColored(DisabledColor, expanded ? "v" : ">");
-
-        // The whole line is the control: clicking the text opens or closes it, like a disclosure row.
-        var rowEnd = new Vector2(rowStart.X, ImGui.GetCursorScreenPos().Y);
+        // Click and hover are read before anything is drawn, so the row can tint itself.
         ImGui.SetCursorScreenPos(new Vector2(rowStart.X + 40f, rowStart.Y));
-        ImGui.InvisibleButton("##rowClick" + id, new Vector2(Math.Max(1f, rowWidth - 40f), rowEnd.Y - rowStart.Y));
+        ImGui.InvisibleButton("##rowClick" + id, new Vector2(Math.Max(1f, rowWidth - 40f), rowHeight));
+        var clicked = ImGui.IsItemClicked();
+        var hovered = ImGui.IsItemHovered();
 
-        if (ImGui.IsItemClicked())
+        if (clicked)
             _expandedSlot = expanded ? -1 : index;
 
-        if (ImGui.IsItemHovered())
-            ImGui.GetWindowDrawList().AddLine(
-                new Vector2(rowStart.X + 40f, rowEnd.Y - 1f),
-                new Vector2(rowStart.X + rowWidth, rowEnd.Y - 1f), 0xFF7C5CFF, 1f);
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.ChannelsSplit(2);
+        drawList.ChannelsSetCurrent(1);
 
-        ImGui.SetCursorScreenPos(rowEnd);
+        try
+        {
+            ImGui.SetCursorScreenPos(rowStart);
+            slot.Enabled.Value = SquirrelUi.PillMini(slot.Enabled.Value, "on" + id, 18f);
+            ImGui.SameLine();
+            FlaskRows.Text(SquirrelUi.Muted, (index + 1).ToString());
+            ImGui.SameLine();
+
+            if (live.HasValue)
+            {
+                FlaskRows.Text(LiveColor, live.Value.BaseName);
+                ImGui.SameLine();
+                FlaskRows.Text(SquirrelUi.Muted, RoleText(live.Value) + ", " + live.Value.UsesLeft + " uses");
+            }
+            else
+            {
+                FlaskRows.Text(SquirrelUi.Muted, "empty slot");
+            }
+
+            ImGui.SameLine();
+            FlaskRows.Text(DisabledColor, "|");
+            ImGui.SameLine();
+            FlaskRows.Text(profile != null ? SquirrelUi.Muted : DisabledColor, Summary(profile));
+
+            // Key and the open/closed marker sit against the right edge.
+            var rightX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 64f;
+            if (rightX > ImGui.GetCursorPosX() + 12f)
+                ImGui.SameLine(rightX);
+
+            ImGui.TextColored(DisabledColor, slot.Hotkey.Value.Key.ToString());
+            ImGui.SameLine();
+            ImGui.TextColored(DisabledColor, expanded ? "v" : ">");
+        }
+        finally
+        {
+            drawList.ChannelsSetCurrent(0);
+            if (hovered)
+            {
+                drawList.AddRectFilled(new Vector2(rowStart.X - 4f, rowStart.Y - 2f),
+                    new Vector2(rowStart.X + rowWidth, rowStart.Y + rowHeight), HoverFill, 4f);
+            }
+
+            drawList.ChannelsMerge();
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2(rowStart.X, rowStart.Y + rowHeight));
 
         if (expanded)
             DrawExpandedPanel(index, live, profile, lineX);
 
         ImGui.Separator();
     }
+
+    private const uint HoverFill = 0xFF2B2023;
 
     private const uint PanelFill = 0xFF2C2420;
     private const uint PanelBorder = 0xFF46343A;
