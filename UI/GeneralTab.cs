@@ -18,9 +18,5 @@ public partial class FlaskHelper
             "Instant flasks may still be used for emergency recovery while their effect is active.");
         FlaskRows.NodeSlider(Settings.Usage.MinMsBetweenUses, "Min ms between uses", "minMs",
             "Minimum time between two uses of the same flask. Set to 0 to disable.");
-
-        SquirrelUi.SectionHeader("Boss mode");
-        FlaskRows.Hotkey(Settings.General.BossingModeHotkey, "Boss mode hotkey", "bossKey",
-            "Flasks marked 'skip in boss mode' stay quiet until the key is pressed again.");
     }
 }

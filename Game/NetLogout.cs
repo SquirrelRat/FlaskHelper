@@ -7,26 +7,33 @@ namespace FlaskHelper;
 
 public sealed class TcpRow
 {
-    public uint LocalPort { get; init; }
-    public uint RemoteAddress { get; init; }
-    public uint RemotePort { get; init; }
+    public uint LocalAddressRaw { get; init; }
+    public uint LocalPortRaw { get; init; }
+    public uint RemoteAddressRaw { get; init; }
+    public uint RemotePortRaw { get; init; }
     public uint State { get; init; }
     public uint OwningPid { get; init; }
 
+    public string RemoteText => RemoteAddressRaw + ":" + Port(RemotePortRaw);
+    public string LocalText => LocalAddressRaw + ":" + Port(LocalPortRaw);
+
     public override string ToString()
-        => "pid " + OwningPid + " local:" + LocalPort + " -> " + RemoteAddress + ":" + RemotePort + " state " + State;
+        => "pid " + OwningPid + " " + LocalText + " -> " + RemoteText + " state " + State;
+
+    public static uint Port(uint dword) => ((dword & 0xFF) << 8) | ((dword >> 8) & 0xFF);
 }
 
 public static class NetLogout
 {
     private const int AfInet = 2;
-    private const int TcpTableOwnerPidAll = 5; // MIB_TCPTABLE_OWNER_PID_ALL
+    private const int TcpTableOwnerPidAll = 5;
     private const uint StateEstablished = 5;
     private const uint StateDeleteTcb = 12;
     private const int NotEnoughBuffer = 122;
 
+    /// <summary>Row as the table reports it: state, local pair, remote pair, owning pid.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private struct TcpRowNative
+    private struct TcpRowWithOwner
     {
         public uint State;
         public uint LocalAddr;
@@ -36,10 +43,21 @@ public static class NetLogout
         public uint OwningPid;
     }
 
+    /// <summary>Row as SetTcpEntry expects it: the same fields without the pid.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MibTcpRow
+    {
+        public uint State;
+        public uint LocalAddr;
+        public uint LocalPort;
+        public uint RemoteAddr;
+        public uint RemotePort;
+    }
+
     [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool sort, int ipVersion, int tableClass, uint reserved = 0);
 
-    [DllImport("iphlpapi.dll")]
+    [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern int SetTcpEntry(IntPtr row);
 
     private static readonly Lazy<bool> Elevated = new(() =>
@@ -73,12 +91,12 @@ public static class NetLogout
                 return rows;
 
             var count = Marshal.ReadInt32(buffer);
-            var rowSize = Marshal.SizeOf<TcpRowNative>();
+            var rowSize = Marshal.SizeOf<TcpRowWithOwner>();
             var pointer = IntPtr.Add(buffer, 4);
 
             for (var i = 0; i < count; i++)
             {
-                var native = Marshal.PtrToStructure<TcpRowNative>(pointer);
+                var native = Marshal.PtrToStructure<TcpRowWithOwner>(pointer);
                 pointer = IntPtr.Add(pointer, rowSize);
 
                 if (native.OwningPid != pid || native.State != StateEstablished || native.RemoteAddr == 0)
@@ -86,9 +104,10 @@ public static class NetLogout
 
                 rows.Add(new TcpRow
                 {
-                    LocalPort = Port(native.LocalPort),
-                    RemoteAddress = native.RemoteAddr,
-                    RemotePort = Port(native.RemotePort),
+                    LocalAddressRaw = native.LocalAddr,
+                    LocalPortRaw = native.LocalPort,
+                    RemoteAddressRaw = native.RemoteAddr,
+                    RemotePortRaw = native.RemotePort,
                     State = native.State,
                     OwningPid = native.OwningPid
                 });
@@ -102,34 +121,46 @@ public static class NetLogout
         return rows;
     }
 
-    public static int Kill(int pid, out List<TcpRow> killed)
+    /// <summary>
+    /// Drops the game's connection. The row is replayed exactly as the table reported it - only the
+    /// state changes - because SetTcpEntry matches on the stored addresses and ports, not on decoded ones.
+    /// </summary>
+    public static int Kill(int pid, out List<TcpRow> rows, out string error)
     {
-        killed = EstablishedFor(pid);
-        if (killed.Count == 0)
-            return 0;
-
-        var rowSize = Marshal.SizeOf<TcpRowNative>();
-        var hit = 0;
-
-        foreach (var row in killed)
+        rows = EstablishedFor(pid);
+        error = null;
+        if (rows.Count == 0)
         {
-            var native = new TcpRowNative
+            error = "no established connection for the game process";
+            return 0;
+        }
+
+        var rowSize = Marshal.SizeOf<MibTcpRow>();
+        var killed = 0;
+
+        foreach (var row in rows)
+        {
+            var native = new MibTcpRow
             {
                 State = StateDeleteTcb,
-                LocalAddr = 0,
-                LocalPort = 0,
-                RemoteAddr = row.RemoteAddress,
-                RemotePort = row.RemotePort,
-                OwningPid = row.OwningPid
+                LocalAddr = row.LocalAddressRaw,
+                LocalPort = row.LocalPortRaw,
+                RemoteAddr = row.RemoteAddressRaw,
+                RemotePort = row.RemotePortRaw
             };
 
-            // SetTcpEntry only needs the remote pair to identify the connection.
             var pointer = Marshal.AllocHGlobal(rowSize);
             try
             {
                 Marshal.StructureToPtr(native, pointer, false);
-                if (SetTcpEntry(pointer) == 0)
-                    hit++;
+                var result = SetTcpEntry(pointer);
+                if (result == 0)
+                {
+                    killed++;
+                    continue;
+                }
+
+                error = "SetTcpEntry on " + row.RemoteText + " returned " + result;
             }
             finally
             {
@@ -137,8 +168,6 @@ public static class NetLogout
             }
         }
 
-        return hit;
+        return killed;
     }
-
-    private static uint Port(uint dword) => ((dword & 0xFF) << 8) | ((dword >> 8) & 0xFF);
 }

@@ -94,24 +94,24 @@ public static class FlaskBarEngine
         if (conditions == null || conditions.Count == 0)
             return false;
 
-        if (matchAny)
-        {
-            for (var i = 0; i < conditions.Count; i++)
-            {
-                if (TriggerEvaluator.IsMet(conditions[i], snapshot, debuffMaps))
-                    return true;
-            }
-
-            return false;
-        }
-
+        var any = false;
         for (var i = 0; i < conditions.Count; i++)
         {
-            if (!TriggerEvaluator.IsMet(conditions[i], snapshot, debuffMaps))
+            var condition = conditions[i];
+            if (condition == null || !condition.Enabled)
+                continue;
+
+            any = true;
+            var met = TriggerEvaluator.IsMet(condition, snapshot, debuffMaps);
+            if (matchAny && met)
+                return true;
+
+            if (!matchAny && !met)
                 return false;
         }
 
-        return true;
+        // An all-of group with only disabled rows has nothing to say; an any-of group with none either.
+        return matchAny ? false : any;
     }
 
     private static FlaskView? FindFlask(IReadOnlyList<FlaskView> flasks, int slot)

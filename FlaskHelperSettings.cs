@@ -14,8 +14,11 @@ public class FlaskHelperSettings : ISettings
     public GeneralSettings General { get; set; } = new();
     public UsageSettings Usage { get; set; } = new();
 
-    /// <summary>One entry per flask slot, in bar order. Conditions live on the flask itself.</summary>
-    public FlaskSlotSettings[] FlaskBar { get; set; } = FlaskSlotSettings.CreateDefaults();
+    /// <summary>Key and switch per flask slot. Everything else belongs to the flask type.</summary>
+    public FlaskSlotSettings[] Slots { get; set; } = FlaskSlotSettings.CreateDefaults();
+
+    /// <summary>One profile per flask base name, so swapping flasks keeps the settings.</summary>
+    public Dictionary<string, FlaskProfile> Profiles { get; set; } = new();
 
     public SafetySettings Safety { get; set; } = new();
 
@@ -25,11 +28,7 @@ public class FlaskHelperSettings : ISettings
 public class FlaskSlotSettings
 {
     public ToggleNode Enabled { get; set; } = new(true);
-    public ToggleNode SkipInBossMode { get; set; } = new(false);
-    public ToggleNode MatchAny { get; set; } = new(true);
     public HotkeyNodeV2 Hotkey { get; set; } = new(Keys.D1);
-    public RangeNode<int> ReservedUses { get; set; } = new(0, 0, 5);
-    public List<TriggerInstance> Conditions { get; set; } = new();
 
     public static FlaskSlotSettings[] CreateDefaults()
     {
@@ -79,7 +78,7 @@ public class SafetyRuleSettings
 
 public class GeneralSettings
 {
-    [Menu(null, "How many times a second the flask rules are checked.")]
+    [Menu(null, "How many times a second the flasks are checked.")]
     public RangeNode<int> TicksPerSecond { get; set; } = new(10, 1, 30);
 
     [Menu(null, "Use flasks in the hideout too.")]
@@ -87,9 +86,6 @@ public class GeneralSettings
 
     [Menu(null, "Log every decision.")]
     public ToggleNode Debug { get; set; } = new(false);
-
-    [Menu(null, "Toggles boss mode: flasks marked for it stay quiet.")]
-    public HotkeyNodeV2 BossingModeHotkey { get; set; } = new(Keys.T);
 }
 
 public class UsageSettings

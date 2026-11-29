@@ -19,10 +19,8 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     private IntPtr _windowHandle;
     private long _areaEnteredAt;
     private bool _safetyArmed = true;
-    private bool _bossMode;
     private bool _inTown;
     private bool _inHideout;
-    private bool _barSeeded;
     private BarDecision _lastDecision = new();
 
     public override bool Initialise()
@@ -34,13 +32,14 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         for (var i = 0; i < _lastUseMs.Length; i++)
             _lastUseMs[i] = NeverUsed;
 
-        if (Settings.FlaskBar == null || Settings.FlaskBar.Length != 5)
-            Settings.FlaskBar = FlaskSlotSettings.CreateDefaults();
+        if (Settings.Slots == null || Settings.Slots.Length != 5)
+            Settings.Slots = FlaskSlotSettings.CreateDefaults();
+
+        if (Settings.Profiles == null)
+            Settings.Profiles = new Dictionary<string, FlaskProfile>();
 
         SanitizeSafetyRules();
 
-        Input.RegisterKey(Settings.General.BossingModeHotkey.Value);
-        Settings.General.BossingModeHotkey.OnValueChanged += () => Input.RegisterKey(Settings.General.BossingModeHotkey.Value);
         Input.RegisterKey(Settings.Safety.PanicKey.Value);
         Settings.Safety.PanicKey.OnValueChanged += () => Input.RegisterKey(Settings.Safety.PanicKey.Value);
 
@@ -102,12 +101,6 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         if (!Settings.Enable.Value)
             return;
 
-        if (Settings.General.BossingModeHotkey.PressedOnce())
-        {
-            _bossMode = !_bossMode;
-            LogMessage(_bossMode ? "FlaskHelper: boss mode on" : "FlaskHelper: boss mode off", 3);
-        }
-
         RunSafetyLane();
     }
 
@@ -144,14 +137,14 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
                 MinMsBetweenUses = Settings.Usage.MinMsBetweenUses.Value
             };
 
-            var slots = BuildSlotStates();
+            var slots = BuildSlotStates(snapshot.Flasks);
             var now = Environment.TickCount64;
-            var decision = FlaskBarEngine.Decide(snapshot.Flasks, slots, snapshot, usage, now, _lastUseMs, _bossMode,
-                _data.Debuffs);
+            var decision = FlaskBarEngine.Decide(snapshot.Flasks, slots, snapshot, usage, now, _lastUseMs,
+                snapshot.BossEngaged, _data.Debuffs);
 
             _lastDecision = decision;
 
-            if (decision.Slot is not int slot || slot < 0 || slot >= Settings.FlaskBar.Length)
+            if (decision.Slot is not int slot || slot < 0 || slot >= Settings.Slots.Length)
                 return;
 
             _lastUseMs[slot] = now;
@@ -167,51 +160,59 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     }
 
     /// <summary>
-    /// First time the bar is readable, write a condition for every flask from what it actually is, so the
-    /// plugin does something sensible before the user touches anything.
+    /// Writes a profile the first time a flask type is seen, so every flask works before it is touched.
     /// </summary>
     private void SeedBarFromFlasks(IReadOnlyList<FlaskView> flasks)
     {
-        if (_barSeeded || flasks == null || flasks.Count == 0)
+        if (flasks == null || flasks.Count == 0)
             return;
 
-        for (var i = 0; i < flasks.Count; i++)
+        foreach (var flask in flasks)
         {
-            var flask = flasks[i];
-            if (flask.Slot < 0 || flask.Slot >= Settings.FlaskBar.Length)
+            var key = FlaskProfiles.Key(flask);
+            if (string.IsNullOrEmpty(key) || Settings.Profiles.ContainsKey(key))
                 continue;
 
-            var slot = Settings.FlaskBar[flask.Slot];
-            if (slot.Conditions != null && slot.Conditions.Count > 0)
-                continue;
-
-            var setup = FlaskBarSetup.ForFlask(flask);
-            slot.Conditions = setup.Conditions;
-            slot.MatchAny.Value = setup.MatchAny;
-            slot.Enabled.Value = setup.Enabled;
+            Settings.Profiles[key] = FlaskProfiles.Create(flask);
+            LogMessage("FlaskHelper: wrote a profile for " + key, 5);
         }
-
-        _barSeeded = true;
-        LogMessage("FlaskHelper: read the flask bar and wrote a condition for each flask.", 5);
     }
 
-    private SlotState[] BuildSlotStates()
+    private SlotState[] BuildSlotStates(IReadOnlyList<FlaskView> flasks)
     {
-        var states = new SlotState[Settings.FlaskBar.Length];
+        var states = new SlotState[Settings.Slots.Length];
         for (var i = 0; i < states.Length; i++)
         {
-            var slot = Settings.FlaskBar[i];
+            var live = FindLive(flasks, i);
+            var profile = live.HasValue && Settings.Profiles.TryGetValue(FlaskProfiles.Key(live.Value), out var found)
+                ? found
+                : null;
+
             states[i] = new SlotState
             {
-                Enabled = slot.Enabled.Value,
-                SkipInBossMode = slot.SkipInBossMode.Value,
-                MatchAny = slot.MatchAny.Value,
-                ReservedUses = slot.ReservedUses.Value,
-                Conditions = slot.Conditions
+                Enabled = Settings.Slots[i].Enabled.Value && profile != null && profile.Enabled,
+                SkipInBossMode = profile != null && profile.BossMode,
+                MatchAny = true,
+                ReservedUses = profile?.ReservedUses ?? 0,
+                Conditions = profile != null ? FlaskProfiles.EnabledRows(profile) : System.Array.Empty<TriggerInstance>()
             };
         }
 
         return states;
+    }
+
+    private static FlaskView? FindLive(IReadOnlyList<FlaskView> flasks, int slot)
+    {
+        if (flasks == null)
+            return null;
+
+        for (var i = 0; i < flasks.Count; i++)
+        {
+            if (flasks[i].Slot == slot)
+                return flasks[i];
+        }
+
+        return null;
     }
 
     private bool PressFlaskKey(int slot)
@@ -219,7 +220,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         try
         {
             // One WM_KEYDOWN per use: two messages use the flask twice and SendInput is ignored.
-            Input.KeyDown(Settings.FlaskBar[slot].Hotkey.Value.Key, _windowHandle);
+            Input.KeyDown(Settings.Slots[slot].Hotkey.Value.Key, _windowHandle);
             return true;
         }
         catch
@@ -361,12 +362,10 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             return;
         }
 
-        var killed = NetLogout.Kill(pid, out var rows);
+        var killed = NetLogout.Kill(pid, out var rows, out var error);
         if (killed == 0)
         {
-            LogError(rows.Count == 0
-                ? "FlaskHelper: " + ruleName + " fired but no established game connection was found. Nothing happened."
-                : "FlaskHelper: " + ruleName + " fired but SetTcpEntry failed. Is the HUD running as administrator?", 10);
+            LogError("FlaskHelper: " + ruleName + " fired but the logout failed: " + error, 10);
             return;
         }
 

@@ -68,6 +68,7 @@ public enum SafetyAction
 /// </summary>
 public sealed class TriggerInstance
 {
+    public bool Enabled { get; set; } = true;
     public TriggerKind Kind { get; set; }
     public int Percent { get; set; } = 50;
     public int FlatValue { get; set; }
