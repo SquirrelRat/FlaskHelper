@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using ExileCore.Shared.Nodes;
 
 namespace FlaskHelper;
 
@@ -47,9 +48,14 @@ public partial class FlaskHelper
         if (SquirrelUi.SidebarRow(label, null, _settingsTab == id, "fhtab" + id, 0)) _settingsTab = id;
     }
 
+    private static bool Toggle(string label, ToggleNode node, string id, string help = null)
+    {
+        var value = FlaskRows.Toggle(label, node.Value, id, help);
+        if (value != node.Value) node.Value = value;
+        return value;
+    }
+
     private void DrawRulesTab() => SquirrelUi.SectionHeader("Rules");
     private void DrawTriggersTab() => SquirrelUi.SectionHeader("Triggers");
-    private void DrawFlasksTab() => SquirrelUi.SectionHeader("Flasks");
     private void DrawSafetyTab() => SquirrelUi.SectionHeader("Safety");
-    private void DrawGeneralTab() => SquirrelUi.SectionHeader("General");
 }
