@@ -122,29 +122,20 @@ public partial class FlaskHelper
                 FlaskRows.IntSlider("Distance", ref distance, 0, 1500, cid + "_dist");
                 condition.Distance = distance;
 
-                var startX = ImGui.GetCursorPosX();
-                var chipLine = ImGui.GetCursorScreenPos();
+                var chips = new List<FlaskRows.Chip>
+                {
+                    new() { Label = "normal", Active = condition.CountNormal },
+                    new() { Label = "magic", Active = condition.CountMagic },
+                    new() { Label = "rare", Active = condition.CountRare },
+                    new() { Label = "unique", Active = condition.CountUnique }
+                };
 
-                // Chips are a touch taller than a text line, so the label is nudged to their text baseline.
-                ImGui.SetCursorScreenPos(new Vector2(chipLine.X, chipLine.Y + 2f));
-                ImGui.TextColored(SquirrelUi.Muted, "Counts");
-                ImGui.SameLine();
+                FlaskRows.ChipRow("Counts", chips, cid + "_rarity");
 
-                if (SquirrelUi.FilterChip("normal", condition.CountNormal, cid + "_n"))
-                    condition.CountNormal = !condition.CountNormal;
-                ImGui.SameLine();
-                if (SquirrelUi.FilterChip("magic", condition.CountMagic, cid + "_m"))
-                    condition.CountMagic = !condition.CountMagic;
-                ImGui.SameLine();
-                if (SquirrelUi.FilterChip("rare", condition.CountRare, cid + "_r"))
-                    condition.CountRare = !condition.CountRare;
-                ImGui.SameLine();
-                if (SquirrelUi.FilterChip("unique", condition.CountUnique, cid + "_u"))
-                    condition.CountUnique = !condition.CountUnique;
-
-                // FilterChip leaves the cursor on its own line, so step past the run by hand.
-                ImGui.SetCursorScreenPos(new Vector2(chipLine.X, chipLine.Y + ImGui.GetTextLineHeight() + 8f));
-                ImGui.SetCursorPosX(startX);
+                if (chips[0].Clicked) condition.CountNormal = !condition.CountNormal;
+                if (chips[1].Clicked) condition.CountMagic = !condition.CountMagic;
+                if (chips[2].Clicked) condition.CountRare = !condition.CountRare;
+                if (chips[3].Clicked) condition.CountUnique = !condition.CountUnique;
 
                 condition.OnlyAttackable = FlaskRows.Toggle("Attackable only", condition.OnlyAttackable, cid + "_attackable",
                     "Leave out anything that cannot be hit right now, such as a unique in stasis or between phases.");

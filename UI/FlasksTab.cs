@@ -183,27 +183,38 @@ public partial class FlaskHelper
 
     private void DrawAilmentRow(FlaskProfile profile, string id)
     {
-        var lineX = ImGui.GetCursorPosX();
-
-        FlaskRows.Text(SquirrelUi.Muted, "Ailments");
-
+        var chips = new List<FlaskRows.Chip>();
         var remove = (TriggerKind?)null;
+
         foreach (var kind in FlaskProfiles.AilmentKinds)
         {
             var row = FlaskProfiles.FindRow(profile, kind);
             if (row == null)
                 continue;
 
-            ImGui.SameLine();
-            if (SquirrelUi.Button(TriggerLabels.Label(row) + " x", "ail" + id + "_" + kind, 0))
+            chips.Add(new FlaskRows.Chip { Label = TriggerLabels.Label(row) + "  x", Active = true });
+        }
+
+        chips.Add(new FlaskRows.Chip { Label = "+ add", Active = false });
+
+        FlaskRows.ChipRow("Ailments", chips, id + "_ail");
+
+        var index = 0;
+        foreach (var kind in FlaskProfiles.AilmentKinds)
+        {
+            if (FlaskProfiles.FindRow(profile, kind) == null)
+                continue;
+
+            if (chips[index].Clicked)
                 remove = kind;
+
+            index++;
         }
 
         if (remove.HasValue)
             FlaskProfiles.Remove(profile, remove.Value);
 
-        ImGui.SameLine();
-        if (SquirrelUi.Button("+ add", "addAil" + id, 0))
+        if (chips[index].Clicked)
             ImGui.OpenPopup("ailPopup" + id);
 
         if (ImGui.BeginPopup("ailPopup" + id))
@@ -222,8 +233,6 @@ public partial class FlaskHelper
 
             ImGui.EndPopup();
         }
-
-        ImGui.SetCursorPosX(lineX);
     }
 
     /// <summary>Read-only lookup: drawing must never create settings.</summary>

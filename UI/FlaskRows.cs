@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Numerics;
 using ExileCore.Shared.Nodes;
 using Hexa.NET.ImGui;
@@ -18,6 +19,64 @@ internal static class FlaskRows
     /// ImGui's text calls take a printf format string. Anything that can contain a percent sign must
     /// be escaped first, exactly as SquirrelUI does internally.
     /// </summary>
+    /// <summary>
+    /// One chip in a <see cref="ChipRow"/>: text, whether it reads as on, and whether it was clicked.
+    /// </summary>
+    public sealed class Chip
+    {
+        public string Label;
+        public bool Active;
+        public bool Clicked;
+    }
+
+    /// <summary>
+    /// A label and a run of chips on one baseline, drawn from a single row height so mixed text,
+    /// buttons and chips cannot drift apart. Clicks are reported through each chip.
+    /// </summary>
+    public static void ChipRow(string label, List<Chip> chips, string id)
+    {
+        if (chips == null || chips.Count == 0)
+            return;
+
+        var start = ImGui.GetCursorScreenPos();
+        var lineH = ImGui.GetTextLineHeight();
+        var rowH = lineH + 6f;
+        var dl = ImGui.GetWindowDrawList();
+        var x = start.X;
+
+        if (!string.IsNullOrEmpty(label))
+        {
+            dl.AddText(new Vector2N(x, start.Y + (rowH - lineH) * 0.5f), ImGui.GetColorU32(UiHelpers.Muted), label);
+            x += ImGui.CalcTextSize(label).X + 12f;
+        }
+
+        for (var i = 0; i < chips.Count; i++)
+        {
+            var chip = chips[i];
+            var width = ImGui.CalcTextSize(chip.Label).X + 14f;
+
+            ImGui.SetCursorScreenPos(new Vector2N(x, start.Y));
+            ImGui.InvisibleButton("##chip_" + id + "_" + i, new Vector2N(width, rowH));
+            var clicked = ImGui.IsItemClicked();
+            var hovered = ImGui.IsItemHovered();
+
+            var fill = chip.Active
+                ? ImGui.GetColorU32(new Vector4(0.486f, 0.36f, 1f, 1f))
+                : ImGui.GetColorU32(hovered ? new Vector4(0.24f, 0.26f, 0.31f, 1f) : new Vector4(0.12f, 0.13f, 0.15f, 1f));
+
+            dl.AddRectFilled(new Vector2N(x, start.Y), new Vector2N(x + width, start.Y + rowH), fill, 8f);
+            dl.AddText(new Vector2N(x + 7f, start.Y + (rowH - lineH) * 0.5f),
+                ImGui.GetColorU32(chip.Active ? new Vector4(1f, 1f, 1f, 1f) : UiHelpers.Muted), chip.Label);
+
+            if (clicked)
+                chip.Clicked = true;
+
+            x += width + 6f;
+        }
+
+        ImGui.SetCursorScreenPos(new Vector2N(start.X, start.Y + rowH + 4f));
+    }
+
     public static void Text(System.Numerics.Vector4 color, string text)
     {
         ImGui.TextColored(color, (text ?? "").Replace("%", "%%"));
@@ -177,4 +236,6 @@ internal static class FlaskRows
         return true;
     }
 }
+
+
 
