@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace FlaskHelper;
@@ -36,8 +37,10 @@ public partial class FlaskHelper
     {
         var id = "slot" + index;
         var slot = Settings.Slots[index];
-        var lineX = ImGui.GetCursorPosX();
         var expanded = _expandedSlot == index;
+        var rowStart = ImGui.GetCursorScreenPos();
+        var rowWidth = ImGui.GetContentRegionAvail().X;
+        var lineX = ImGui.GetCursorPosX();
 
         slot.Enabled.Value = SquirrelUi.PillMini(slot.Enabled.Value, "on" + id, 18f);
         ImGui.SameLine();
@@ -60,15 +63,29 @@ public partial class FlaskHelper
         ImGui.SameLine();
         FlaskRows.Text(profile != null ? SquirrelUi.Muted : DisabledColor, Summary(profile));
 
-        // Key and edit button sit against the right edge.
-        var rightX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 128f;
-        if (rightX > ImGui.GetCursorPosX() + 20f)
+        // Key and the open/closed marker sit against the right edge.
+        var rightX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 64f;
+        if (rightX > ImGui.GetCursorPosX() + 12f)
             ImGui.SameLine(rightX);
 
         ImGui.TextColored(DisabledColor, slot.Hotkey.Value.Key.ToString());
         ImGui.SameLine();
-        if (SquirrelUi.Button(expanded ? "close" : "edit", "edit" + id, 0))
+        ImGui.TextColored(DisabledColor, expanded ? "v" : ">");
+
+        // The whole line is the control: clicking the text opens or closes it, like a disclosure row.
+        var rowEnd = new Vector2(rowStart.X, ImGui.GetCursorScreenPos().Y);
+        ImGui.SetCursorScreenPos(new Vector2(rowStart.X + 40f, rowStart.Y));
+        ImGui.InvisibleButton("##rowClick" + id, new Vector2(Math.Max(1f, rowWidth - 40f), rowEnd.Y - rowStart.Y));
+
+        if (ImGui.IsItemClicked())
             _expandedSlot = expanded ? -1 : index;
+
+        if (ImGui.IsItemHovered())
+            ImGui.GetWindowDrawList().AddLine(
+                new Vector2(rowStart.X + 40f, rowEnd.Y - 1f),
+                new Vector2(rowStart.X + rowWidth, rowEnd.Y - 1f), 0xFF7C5CFF, 1f);
+
+        ImGui.SetCursorScreenPos(rowEnd);
 
         if (expanded)
         {
