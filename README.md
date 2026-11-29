@@ -14,6 +14,8 @@ There is no separate list of rules and no named triggers to keep in sync. A cond
 lives on the flask type it belongs to, so two flasks of the same base name share one
 profile; the hotkey belongs to the slot.
 
+![The flask list](screenshots/flasks-list.png)
+
 ## How a decision is made
 
 - Slot order is priority: the first flask in the bar whose conditions are met is used.
@@ -23,6 +25,8 @@ profile; the hotkey belongs to the slot.
   global cooldown, or when its own effect is still running (instant flasks ignore that last one if
   you allow it). Monster rows skip anything that cannot be hit right now, so a unique in stasis or
   between phases does not spend your flasks.
+
+![An open flask: ailments, monster counting and its filters](screenshots/flask-detail.png)
 
 ## Logout
 
