@@ -87,6 +87,22 @@ public static class FlaskProfiles
         return profile;
     }
 
+    /// <summary>Writes the rows a flask of this type should have, without touching rows that exist.</summary>
+    public static void EnsureRows(FlaskProfile profile, FlaskView flask)
+    {
+        if (profile == null)
+            return;
+
+        profile.Rows ??= new List<TriggerInstance>();
+        var seeded = Create(flask);
+
+        foreach (var row in seeded.Rows)
+        {
+            if (FindRow(profile, row.Kind) == null)
+                profile.Rows.Add(row);
+        }
+    }
+
     public static TriggerInstance FindRow(FlaskProfile profile, TriggerKind kind)
     {
         if (profile?.Rows == null)

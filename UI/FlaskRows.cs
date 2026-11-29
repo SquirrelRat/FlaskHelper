@@ -14,6 +14,15 @@ internal static class FlaskRows
     private static string _editingSliderId;
     private static bool _sliderEditFocus;
 
+    /// <summary>
+    /// ImGui's text calls take a printf format string. Anything that can contain a percent sign must
+    /// be escaped first, exactly as SquirrelUI does internally.
+    /// </summary>
+    public static void Text(System.Numerics.Vector4 color, string text)
+    {
+        ImGui.TextColored(color, (text ?? "").Replace("%", "%%"));
+    }
+
     public static bool Toggle(string label, bool value, string id, string help = null)
     {
         var start = ImGui.GetCursorScreenPos();

@@ -81,4 +81,7 @@ public sealed class TriggerInstance
     public bool CountUnique { get; set; } = true;
     public bool IgnoreFullHealthUniques { get; set; }
     public int Ms { get; set; } = 1500;
+
+    /// <summary>Only count monsters that can actually be hit right now.</summary>
+    public bool OnlyAttackable { get; set; } = true;
 }

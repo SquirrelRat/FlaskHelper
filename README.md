@@ -16,12 +16,12 @@ lives on the flask it belongs to; changing a number changes only that flask.
 ## How a decision is made
 
 - Slot order is priority: the first flask in the bar whose conditions are met is used.
-- Several conditions on one flask are `any of these` or `all of these` (a toggle on
-  the card). Flasks that do two different jobs, like a bleed flask that also clears
-  corrupting blood, use `any`.
-- A flask is skipped when it has no charges above its reserved uses, when it was used
-  inside the global cooldown, or when its own effect is still running (instant flasks
-  ignore that last one if you allow it).
+- Conditions on a flask are alternatives: the flask fires when any one of them is true. Every row has
+  its own switch, and a switched-off row keeps its number but never fires.
+- A flask is skipped when it has no charges above its reserved uses, when it was used inside the
+  global cooldown, or when its own effect is still running (instant flasks ignore that last one if
+  you allow it). Monster rows skip anything that cannot be hit right now, so a unique in stasis or
+  between phases does not spend your flasks.
 
 ## Logout
 

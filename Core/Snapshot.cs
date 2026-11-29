@@ -18,6 +18,12 @@ public readonly struct MonsterView
     public MonsterTier Tier { get; init; }
     public double DistanceSquared { get; init; }
     public bool IsFullHealthUnique { get; init; }
+
+    /// <summary>
+    /// True when the entity is targetable but flagged CannotBeDamaged, or not targetable at all:
+    /// a stasis or phased unique. Defaults to false so a forgotten value counts the monster.
+    /// </summary>
+    public bool IsUnattackable { get; init; }
 }
 
 public readonly struct FlaskView

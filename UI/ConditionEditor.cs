@@ -8,7 +8,26 @@ namespace FlaskHelper;
 public partial class FlaskHelper
 {
     private static string[] _kindNames;
+    private static string[] _addConditionOptions;
     private static readonly Vector4 ConditionColor = new(0.72f, 0.68f, 1f, 1f);
+
+    /// <summary>Kind dropdown with a leading placeholder, so index 0 means "nothing picked".</summary>
+    private static string[] AddConditionOptions
+    {
+        get
+        {
+            if (_addConditionOptions != null)
+                return _addConditionOptions;
+
+            var kinds = TriggerLabels.KindNames();
+            _addConditionOptions = new string[kinds.Length + 1];
+            _addConditionOptions[0] = "add condition...";
+            for (var i = 0; i < kinds.Length; i++)
+                _addConditionOptions[i + 1] = kinds[i];
+
+            return _addConditionOptions;
+        }
+    }
 
     /// <summary>
     /// Draws one condition list: each condition is a sentence you can change the numbers of, and the
@@ -42,7 +61,7 @@ public partial class FlaskHelper
                 condition.Kind = TriggerLabels.KindAt(kindIndex);
 
             ImGui.SameLine();
-            ImGui.TextColored(ConditionColor, TriggerLabels.Label(condition));
+            FlaskRows.Text(ConditionColor, TriggerLabels.Label(condition));
 
             ImGui.SetCursorPosX(lineX);
             DrawConditionNumbers(condition, cid);
@@ -52,10 +71,9 @@ public partial class FlaskHelper
             conditions.RemoveAt(removeAt);
 
         ImGui.SetCursorPosX(lineX);
-        var options = _kindNames;
         var choice = 0;
         ImGui.SetNextItemWidth(190);
-        if (ImGui.Combo("##addCond" + id, ref choice, options, options.Length) && choice > 0)
+        if (ImGui.Combo("##addCond" + id, ref choice, AddConditionOptions, AddConditionOptions.Length) && choice > 0)
             conditions.Add(Condition(TriggerLabels.KindAt(choice - 1)));
 
         if (showMatchToggle && conditions.Count > 1 && matchAny != null)
@@ -108,6 +126,8 @@ public partial class FlaskHelper
                 condition.CountMagic = FlaskRows.Toggle("Magic monsters", condition.CountMagic, cid + "_magic");
                 condition.CountRare = FlaskRows.Toggle("Rare monsters", condition.CountRare, cid + "_rare");
                 condition.CountUnique = FlaskRows.Toggle("Unique monsters", condition.CountUnique, cid + "_unique");
+                condition.OnlyAttackable = FlaskRows.Toggle("Attackable only", condition.OnlyAttackable, cid + "_attackable",
+                    "Leave out uniques in stasis or between phases - anything that cannot be hit right now.");
                 condition.IgnoreFullHealthUniques = FlaskRows.Toggle("Ignore full-health uniques", condition.IgnoreFullHealthUniques, cid + "_fullhp");
                 break;
             }

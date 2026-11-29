@@ -23,6 +23,9 @@ public class FlaskHelperSettings : ISettings
     public SafetySettings Safety { get; set; } = new();
 
     public List<SafetyRuleSettings> SafetyRuleList { get; set; } = SafetyRuleSettings.CreateDefaults();
+
+    /// <summary>Bumped when the settings shape changes; used to seed defaults exactly once.</summary>
+    public int SchemaVersion { get; set; }
 }
 
 public class FlaskSlotSettings

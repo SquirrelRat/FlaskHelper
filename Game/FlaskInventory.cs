@@ -11,6 +11,7 @@ namespace FlaskHelper;
 public static class FlaskInventory
 {
     private const string ChargeReductionModName = "flaskchargesused";
+    private static readonly HashSet<string> ReportedMissingBuffs = new();
 
     public static List<FlaskView> ReadAll(ExileCore.GameController gameController, FlaskDataFiles data, Action<string> log)
     {
@@ -24,10 +25,13 @@ public static class FlaskInventory
         if (items == null)
             return flasks;
 
+        // Read once per scan instead of once per flask.
+        var statReduction = StatChargeReduction(gameController);
+
         for (var i = 0; i < items.Count; i++)
         {
             var slotItem = items[i];
-            var flask = Read(gameController, slotItem.PosX, slotItem.Item, data, log);
+            var flask = Read(gameController, slotItem.PosX, slotItem.Item, data, statReduction, log);
             if (flask.HasValue)
                 flasks.Add(flask.Value);
         }
@@ -35,7 +39,8 @@ public static class FlaskInventory
         return flasks;
     }
 
-    private static FlaskView? Read(ExileCore.GameController gameController, int slot, Entity entity, FlaskDataFiles data, Action<string> log)
+    private static FlaskView? Read(ExileCore.GameController gameController, int slot, Entity entity, FlaskDataFiles data,
+        int statReduction, Action<string> log)
     {
         if (slot < 0 || slot > 4)
             return null;
@@ -55,13 +60,21 @@ public static class FlaskInventory
         if (charges == null || mods == null)
             return null;
 
-        var useCharge = CalculateUseCharges(gameController, charges.ChargesPerUse, mods.ItemMods);
+        var useCharge = CalculateUseCharges(statReduction, charges.ChargesPerUse, mods.ItemMods);
         var usesLeft = useCharge > 0 ? charges.NumCharges / useCharge : 0;
 
         var baseComponent = entity.GetComponent<Base>();
         var baseName = baseComponent?.Name;
-        if (string.IsNullOrEmpty(baseName) || !data.Buff1.TryGetValue(baseName, out var buff1))
+        if (string.IsNullOrEmpty(baseName))
             return null;
+
+        // A flask with no buff mapping still exists and must still get a card: it simply cannot be
+        // guarded by "effect still active", because we do not know its effect.
+        if (!data.Buff1.TryGetValue(baseName, out var buff1))
+        {
+            buff1 = "";
+            ReportMissingBuff(baseName, log);
+        }
 
         data.Buff2.TryGetValue(baseName, out var buff2);
 
@@ -108,12 +121,18 @@ public static class FlaskInventory
         };
     }
 
-    private static int CalculateUseCharges(ExileCore.GameController gameController, float baseUseCharges, List<ItemMod> flaskMods)
+    private static int StatChargeReduction(ExileCore.GameController gameController)
     {
         var playerStats = gameController.EntityListWrapper.Player?.GetComponent<Stats>();
-        if (playerStats == null || !playerStats.StatDictionary.TryGetValue(GameStat.FlaskChargesUsedPct, out var statReduction))
-            statReduction = 0;
+        if (playerStats == null
+            || !playerStats.StatDictionary.TryGetValue(GameStat.FlaskChargesUsedPct, out var reduction))
+            return 0;
 
+        return reduction;
+    }
+
+    private static int CalculateUseCharges(int statReduction, float baseUseCharges, List<ItemMod> flaskMods)
+    {
         var totalReduction = statReduction;
         if (flaskMods != null)
         {
@@ -128,5 +147,15 @@ public static class FlaskInventory
             baseUseCharges = (100 + totalReduction) / 100f * baseUseCharges;
 
         return (int)Math.Floor(baseUseCharges);
+    }
+
+    private static void ReportMissingBuff(string baseName, Action<string> log)
+    {
+        if (ReportedMissingBuffs.Contains(baseName))
+            return;
+
+        ReportedMissingBuffs.Add(baseName);
+        log?.Invoke("FlaskHelper: no buff mapping for " + baseName
+                    + " in FlaskBuffDetails.json; the flask works, but its effect cannot be checked.");
     }
 }

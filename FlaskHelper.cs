@@ -9,6 +9,7 @@ namespace FlaskHelper;
 public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 {
     private const string RoutineName = "FlaskHelper";
+    private const int CurrentSchemaVersion = 2;
     private const long NeverUsed = -1000000000L;
 
     private FlaskDataFiles _data;
@@ -21,7 +22,14 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     private bool _safetyArmed = true;
     private bool _inTown;
     private bool _inHideout;
-    private BarDecision _lastDecision = new();
+    private long _lastPressFailureLogged;
+    private bool _logoutBrokenLogged;
+
+    // The render thread owns these; the coroutine only reads the references.
+    private volatile PlayerSnapshot _lastSnapshot = new();
+    private long _lastSnapshotAt;
+    private volatile SlotState[] _slotStates = Array.Empty<SlotState>();
+    private long _slotStatesBuiltAt;
 
     public override bool Initialise()
     {
@@ -32,13 +40,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         for (var i = 0; i < _lastUseMs.Length; i++)
             _lastUseMs[i] = NeverUsed;
 
-        if (Settings.Slots == null || Settings.Slots.Length != 5)
-            Settings.Slots = FlaskSlotSettings.CreateDefaults();
-
-        if (Settings.Profiles == null)
-            Settings.Profiles = new Dictionary<string, FlaskProfile>();
-
-        SanitizeSafetyRules();
+        RepairSettings();
 
         Input.RegisterKey(Settings.Safety.PanicKey.Value);
         Settings.Safety.PanicKey.OnValueChanged += () => Input.RegisterKey(Settings.Safety.PanicKey.Value);
@@ -54,33 +56,72 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         Settings.General.TicksPerSecond.OnValueChanged += (sender, value) =>
             _routine?.UpdateCondtion(new WaitTime(1000 / Math.Max(1, value)));
 
+        // A reload leaves the previous instance's coroutine running under the same name; stopping it
+        // first is what stops two loops pressing the same flasks.
+        Core.ParallelRunner.FindByName(RoutineName)?.Done();
         _routine = new Coroutine(OnTick, new WaitTime(1000 / Math.Max(1, Settings.General.TicksPerSecond.Value)), this, RoutineName);
         Core.ParallelRunner.Run(_routine);
 
+        RememberArea(GameController.Area?.CurrentArea);
         _areaEnteredAt = Environment.TickCount64;
         return true;
     }
 
-    public override void EntityAdded(Entity entityWrapper) => _snapshot.AddEntity(entityWrapper);
-
-    public override void EntityRemoved(Entity entityWrapper) => _snapshot.RemoveEntity(entityWrapper);
-
     /// <summary>
-    /// Drops rules that cannot run - an unknown action or an empty condition list - so a settings file
-    /// written by an older model cannot leave dead cards behind.
+    /// Hands a settings file from an older or hand-edited state back a working shape, telling the log
+    /// once when it does, instead of throwing during load.
     /// </summary>
-    private void SanitizeSafetyRules()
+    private void RepairSettings()
     {
+        var repaired = false;
+
+        if (Settings.General == null) { Settings.General = new GeneralSettings(); repaired = true; }
+        if (Settings.Usage == null) { Settings.Usage = new UsageSettings(); repaired = true; }
+        if (Settings.Safety == null) { Settings.Safety = new SafetySettings(); repaired = true; }
+        if (Settings.Profiles == null) { Settings.Profiles = new Dictionary<string, FlaskProfile>(); repaired = true; }
+
+        if (Settings.Slots == null || Settings.Slots.Length != 5)
+        {
+            Settings.Slots = FlaskSlotSettings.CreateDefaults();
+            repaired = true;
+        }
+        else
+        {
+            for (var i = 0; i < Settings.Slots.Length; i++)
+            {
+                if (Settings.Slots[i] != null)
+                    continue;
+
+                Settings.Slots[i] = new FlaskSlotSettings { Hotkey = new ExileCore.Shared.Nodes.HotkeyNodeV2(System.Windows.Forms.Keys.D1 + i) };
+                repaired = true;
+            }
+        }
+
+        var firstRun = Settings.SchemaVersion < CurrentSchemaVersion;
         Settings.SafetyRuleList?.RemoveAll(rule =>
             rule == null
             || rule.Enabled == null
             || rule.MatchAny == null
             || rule.Conditions == null
             || rule.Conditions.Count == 0
-            || !System.Enum.IsDefined(typeof(SafetyAction), rule.Action));
+            || !Enum.IsDefined(typeof(SafetyAction), rule.Action));
 
-        if (Settings.SafetyRuleList == null || Settings.SafetyRuleList.Count == 0)
+        if (Settings.SafetyRuleList == null)
+            Settings.SafetyRuleList = new List<SafetyRuleSettings>();
+
+        // Defaults are seeded once, on the first run of this schema. After that an empty list means the
+        // user deleted them, and they stay deleted.
+        if (firstRun && Settings.SafetyRuleList.Count == 0)
+        {
             Settings.SafetyRuleList = SafetyRuleSettings.CreateDefaults();
+            LogMessage("FlaskHelper: first run, added the two safety rules (both off).", 5);
+            repaired = true;
+        }
+
+        Settings.SchemaVersion = CurrentSchemaVersion;
+
+        if (repaired)
+            LogMessage("FlaskHelper: repaired an incomplete settings file.", 5);
     }
 
     public override void AreaChange(AreaInstance area)
@@ -88,7 +129,12 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         _snapshot.ClearArea();
         _areaEnteredAt = Environment.TickCount64;
         _safetyArmed = true;
+        _dryRunLogged.Clear();
+        RememberArea(area);
+    }
 
+    private void RememberArea(AreaInstance area)
+    {
         if (area == null)
             return;
 
@@ -101,7 +147,60 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         if (!Settings.Enable.Value)
             return;
 
+        // Entity and inventory walking is main-thread work; the coroutine reads the copies.
+        var now = Environment.TickCount64;
+        _snapshot.Refresh(GameController, _data, now);
+        RebuildSlotStates(now);
+
         RunSafetyLane();
+    }
+
+    private void RebuildSlotStates(long now)
+    {
+        if (now - _slotStatesBuiltAt < 100)
+            return;
+
+        _slotStatesBuiltAt = now;
+
+        var flasks = _snapshot.Flasks;
+        SeedProfiles(flasks);
+
+        var slots = Settings.Slots;
+        if (slots == null)
+            return;
+
+        var enabled = new bool[slots.Length];
+        for (var i = 0; i < slots.Length; i++)
+            enabled[i] = slots[i] != null && slots[i].Enabled.Value;
+
+        _slotStates = FlaskBarEngine.BuildSlots(flasks, enabled, Settings.Profiles);
+    }
+
+    /// <summary>
+    /// Main thread: a flask type seen for the first time gets its profile, and an old profile picks up
+    /// rows for capabilities it was written before.
+    /// </summary>
+    private void SeedProfiles(IReadOnlyList<FlaskView> flasks)
+    {
+        if (flasks == null || flasks.Count == 0 || Settings.Profiles == null)
+            return;
+
+        for (var i = 0; i < flasks.Count; i++)
+        {
+            var flask = flasks[i];
+            var key = FlaskProfiles.Key(flask);
+            if (string.IsNullOrEmpty(key))
+                continue;
+
+            if (!Settings.Profiles.TryGetValue(key, out var profile))
+            {
+                Settings.Profiles[key] = FlaskProfiles.Create(flask);
+                LogMessage("FlaskHelper: wrote a profile for " + key, 5);
+                continue;
+            }
+
+            FlaskProfiles.EnsureRows(profile, flask);
+        }
     }
 
     private void OnTick()
@@ -117,17 +216,22 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             if (!GameController.Game.IngameState.ServerData.IsInGame)
                 return;
 
+            if (_inTown || (_inHideout && !Settings.General.EnableInHideout.Value))
+                return;
+
             var player = GameController.Player;
             if (player == null || player.Address == 0 || !player.IsValid)
                 return;
 
             var snapshot = _snapshot.Build(GameController, _data, null);
+            _lastSnapshot = snapshot;
+            _lastSnapshotAt = Environment.TickCount64;
+
             if (snapshot.Health.IsDead)
                 return;
 
-            SeedBarFromFlasks(snapshot.Flasks);
-
-            if (_inTown || (_inHideout && !Settings.General.EnableInHideout.Value))
+            var slots = _slotStates;
+            if (slots.Length == 0)
                 return;
 
             var usage = new UsageView
@@ -137,18 +241,18 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
                 MinMsBetweenUses = Settings.Usage.MinMsBetweenUses.Value
             };
 
-            var slots = BuildSlotStates(snapshot.Flasks);
             var now = Environment.TickCount64;
             var decision = FlaskBarEngine.Decide(snapshot.Flasks, slots, snapshot, usage, now, _lastUseMs,
                 snapshot.BossEngaged, _data.Debuffs);
 
-            _lastDecision = decision;
+            if (decision.Slot is not int slot || slot < 0 || slot >= _lastUseMs.Length)
+                return;
 
-            if (decision.Slot is not int slot || slot < 0 || slot >= Settings.Slots.Length)
+            // Only a press that reached the game counts as a use, so a failed one does not eat the cooldown.
+            if (!PressFlaskKey(slot))
                 return;
 
             _lastUseMs[slot] = now;
-            PressFlaskKey(slot);
 
             if (Settings.General.Debug.Value)
                 LogMessage("FlaskHelper: slot " + (slot + 1) + " because " + decision.Detail, 2);
@@ -159,62 +263,6 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         }
     }
 
-    /// <summary>
-    /// Writes a profile the first time a flask type is seen, so every flask works before it is touched.
-    /// </summary>
-    private void SeedBarFromFlasks(IReadOnlyList<FlaskView> flasks)
-    {
-        if (flasks == null || flasks.Count == 0)
-            return;
-
-        foreach (var flask in flasks)
-        {
-            var key = FlaskProfiles.Key(flask);
-            if (string.IsNullOrEmpty(key) || Settings.Profiles.ContainsKey(key))
-                continue;
-
-            Settings.Profiles[key] = FlaskProfiles.Create(flask);
-            LogMessage("FlaskHelper: wrote a profile for " + key, 5);
-        }
-    }
-
-    private SlotState[] BuildSlotStates(IReadOnlyList<FlaskView> flasks)
-    {
-        var states = new SlotState[Settings.Slots.Length];
-        for (var i = 0; i < states.Length; i++)
-        {
-            var live = FindLive(flasks, i);
-            var profile = live.HasValue && Settings.Profiles.TryGetValue(FlaskProfiles.Key(live.Value), out var found)
-                ? found
-                : null;
-
-            states[i] = new SlotState
-            {
-                Enabled = Settings.Slots[i].Enabled.Value && profile != null && profile.Enabled,
-                SkipInBossMode = profile != null && profile.BossMode,
-                MatchAny = true,
-                ReservedUses = profile?.ReservedUses ?? 0,
-                Conditions = profile != null ? FlaskProfiles.EnabledRows(profile) : System.Array.Empty<TriggerInstance>()
-            };
-        }
-
-        return states;
-    }
-
-    private static FlaskView? FindLive(IReadOnlyList<FlaskView> flasks, int slot)
-    {
-        if (flasks == null)
-            return null;
-
-        for (var i = 0; i < flasks.Count; i++)
-        {
-            if (flasks[i].Slot == slot)
-                return flasks[i];
-        }
-
-        return null;
-    }
-
     private bool PressFlaskKey(int slot)
     {
         try
@@ -223,8 +271,15 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             Input.KeyDown(Settings.Slots[slot].Hotkey.Value.Key, _windowHandle);
             return true;
         }
-        catch
+        catch (Exception e)
         {
+            var now = Environment.TickCount64;
+            if (now - _lastPressFailureLogged > 10000)
+            {
+                _lastPressFailureLogged = now;
+                LogError("FlaskHelper: could not press the flask key: " + e.Message, 5);
+            }
+
             return false;
         }
     }
@@ -248,15 +303,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             if (GameController.IsLoading || !GameController.Game.IngameState.ServerData.IsInGame)
                 return;
 
-            var player = GameController.Player;
-            if (player == null || player.Address == 0 || !player.IsValid)
-                return;
-
-            var life = player.GetComponent<ExileCore.PoEMemory.Components.Life>();
-            if (life == null || life.CurHP <= 0)
-                return;
-
-            var area = GameController.Area.CurrentArea;
+            var area = GameController.Area?.CurrentArea;
             var view = new SafetyView
             {
                 Armed = _safetyArmed,
@@ -267,19 +314,12 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
                 IsLoading = false
             };
 
-            var snapshot = new PlayerSnapshot
-            {
-                Health = new HealthView
-                {
-                    LifePercent = life.CurHP / (float)Math.Max(1, life.MaxHP) * 100f,
-                    EsPercent = life.MaxES > 0 ? life.ESPercentage * 100f : 0f,
-                    HasEnergyShield = life.MaxES > 0,
-                    ManaPercent = life.MPPercentage * 100f,
-                    ManaValue = life.CurMana,
-                    IsDead = life.CurHP <= 0
-                },
-                Flasks = SafetyNeedsFlasks() ? FlaskInventory.ReadAll(GameController, _data, null) : Array.Empty<FlaskView>()
-            };
+            var snapshot = _lastSnapshot;
+            if (snapshot == null || Environment.TickCount64 - _lastSnapshotAt > 500)
+                snapshot = BuildSafetySnapshot();
+
+            if (snapshot == null || snapshot.Health.IsDead)
+                return;
 
             var decision = SafetyEngine.Evaluate(snapshot, BuildSafetyRules(), view, Environment.TickCount64, _data.Debuffs);
             if (!decision.Fire)
@@ -288,10 +328,11 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             if (Settings.Safety.DryRun.Value)
             {
                 var now = Environment.TickCount64;
-                if (_dryRunLogged.TryGetValue(decision.RuleName ?? "", out var last) && now - last < 5000)
+                var key = decision.RuleName ?? "";
+                if (_dryRunLogged.TryGetValue(key, out var last) && now - last < 5000)
                     return;
 
-                _dryRunLogged[decision.RuleName ?? ""] = now;
+                _dryRunLogged[key] = now;
                 LogMessage("FlaskHelper: dry run, would " + (decision.Action == SafetyAction.CloseClient ? "close the client" : "log out")
                     + " via " + decision.RuleName + " (" + decision.Detail + ")", 5);
                 return;
@@ -303,6 +344,32 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         {
             LogError("FlaskHelper safety lane: " + e.Message, 5);
         }
+    }
+
+    /// <summary>Fallback when the coroutine has not produced a snapshot yet: health and flasks only.</summary>
+    private PlayerSnapshot BuildSafetySnapshot()
+    {
+        var player = GameController.Player;
+        if (player == null || player.Address == 0 || !player.IsValid)
+            return null;
+
+        var life = player.GetComponent<ExileCore.PoEMemory.Components.Life>();
+        if (life == null)
+            return null;
+
+        return new PlayerSnapshot
+        {
+            Health = new HealthView
+            {
+                LifePercent = life.CurHP / (float)Math.Max(1, life.MaxHP) * 100f,
+                EsPercent = life.MaxES > 0 ? life.ESPercentage * 100f : 0f,
+                HasEnergyShield = life.MaxES > 0,
+                ManaPercent = life.MPPercentage * 100f,
+                ManaValue = life.CurMana,
+                IsDead = life.CurHP <= 0
+            },
+            Flasks = _snapshot.Flasks
+        };
     }
 
     private List<SafetyRuleState> BuildSafetyRules()
@@ -325,31 +392,12 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         return rules;
     }
 
-    private bool SafetyNeedsFlasks()
-    {
-        foreach (var rule in Settings.SafetyRuleList)
-        {
-            if (rule?.Conditions == null)
-                continue;
-
-            foreach (var condition in rule.Conditions)
-            {
-                if (condition != null && condition.Kind == TriggerKind.OutOfLifeFlasks)
-                    return true;
-            }
-        }
-
-        return false;
-    }
-
     private void FireSafety(SafetyAction action, string ruleName, string detail)
     {
-        _safetyArmed = false;
-        var pid = GameController.Window.Process.Id;
-
         if (action == SafetyAction.CloseClient)
         {
             LogMessage("FlaskHelper: " + ruleName + " (" + detail + "), closing the game client.", 10);
+            _safetyArmed = false;
             try
             {
                 GameController.Window.Process.Kill();
@@ -362,14 +410,32 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             return;
         }
 
-        var killed = NetLogout.Kill(pid, out var rows, out var error);
-        if (killed == 0)
+        if (!NetLogout.IsElevated)
         {
-            LogError("FlaskHelper: " + ruleName + " fired but the logout failed: " + error, 10);
+            if (!_logoutBrokenLogged)
+            {
+                _logoutBrokenLogged = true;
+                LogError("FlaskHelper: " + ruleName + " fired, but this HUD is not running as administrator, "
+                         + "so it cannot drop the game connection. Restart the HUD as administrator. "
+                         + "The rule stays armed and keeps trying.", 15);
+            }
+
             return;
         }
 
-        LogMessage("FlaskHelper: logged out via " + ruleName + " (" + detail + "), dropped " + killed + " connection(s).", 10);
+        var killed = NetLogout.Kill(GameController.Window.Process.Id, out var rows, out var error);
+
+        if (killed == 0)
+        {
+            LogError("FlaskHelper: " + ruleName + " fired but the logout failed: " + error
+                     + (rows != null && rows.Count > 0 ? " | " + string.Join("; ", rows) : ""), 10);
+
+            // Stay armed: a failed logout must not spend the area's only shot.
+            return;
+        }
+
+        _safetyArmed = false;
+        LogMessage("FlaskHelper: logged out via " + ruleName + " (" + detail + "), dropped " + killed
+                   + " connection(s): " + string.Join("; ", rows), 10);
     }
 }
-

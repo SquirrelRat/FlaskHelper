@@ -78,10 +78,41 @@ public static class FlaskBarEngine
                 continue;
             }
 
-            return new BarDecision { Slot = slot, Detail = ConditionsDetail(state), Held = held };
+            return new BarDecision { Slot = slot, Detail = ConditionsDetail(state, includeDisabled: false), Held = held };
         }
 
         return new BarDecision { Held = held };
+    }
+
+    /// <summary>
+    /// Turns the live bar plus the user's slot switches into what the engine consumes. Pure, so the
+    /// mapping from flask type to profile is testable without the game.
+    /// </summary>
+    public static SlotState[] BuildSlots(IReadOnlyList<FlaskView> flasks, IReadOnlyList<bool> slotEnabled,
+        IReadOnlyDictionary<string, FlaskProfile> profiles)
+    {
+        var count = slotEnabled?.Count ?? 0;
+        var slots = new SlotState[count];
+
+        for (var slot = 0; slot < count; slot++)
+        {
+            var live = FindFlask(flasks, slot);
+            FlaskProfile profile = null;
+            if (live.HasValue && profiles != null
+                && profiles.TryGetValue(FlaskProfiles.Key(live.Value), out var found))
+                profile = found;
+
+            slots[slot] = new SlotState
+            {
+                Enabled = slotEnabled[slot] && profile != null && profile.Enabled,
+                SkipInBossMode = profile != null && profile.BossMode,
+                MatchAny = true,
+                ReservedUses = profile?.ReservedUses ?? 0,
+                Conditions = profile != null ? FlaskProfiles.EnabledRows(profile) : System.Array.Empty<TriggerInstance>()
+            };
+        }
+
+        return slots;
     }
 
     public static bool ConditionsHold(SlotState state, PlayerSnapshot snapshot,
@@ -152,16 +183,23 @@ public static class FlaskBarEngine
         return false;
     }
 
-    private static string ConditionsDetail(SlotState state)
+    private static string ConditionsDetail(SlotState state, bool includeDisabled)
     {
         if (state.Conditions == null || state.Conditions.Count == 0)
             return "";
 
-        var join = state.MatchAny ? " or " : " and ";
-        var parts = new string[state.Conditions.Count];
-        for (var i = 0; i < state.Conditions.Count; i++)
-            parts[i] = TriggerLabels.Label(state.Conditions[i]);
+        var parts = new List<string>(state.Conditions.Count);
+        foreach (var condition in state.Conditions)
+        {
+            if (condition == null || (!includeDisabled && !condition.Enabled))
+                continue;
 
-        return string.Join(join, parts);
+            parts.Add(TriggerLabels.Label(condition));
+        }
+
+        if (parts.Count == 0)
+            return "";
+
+        return string.Join(state.MatchAny ? " or " : " and ", parts);
     }
 }

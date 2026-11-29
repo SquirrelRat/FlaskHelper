@@ -100,6 +100,9 @@ public static class TriggerEvaluator
             if (monster.IsFullHealthUnique && trigger.IgnoreFullHealthUniques)
                 continue;
 
+            if (trigger.OnlyAttackable && monster.IsUnattackable)
+                continue;
+
             var counted = monster.Tier switch
             {
                 MonsterTier.Normal => trigger.CountNormal,

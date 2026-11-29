@@ -8,44 +8,103 @@ using ExileCore.Shared.Enums;
 
 namespace FlaskHelper;
 
+/// <summary>
+/// Builds the state the rules read. Everything that walks the entity list or the inventory happens in
+/// <see cref="Refresh"/>, which is called from the render thread; the flask coroutine only reads the
+/// copies this class holds.
+/// </summary>
 public sealed class GameSnapshot
 {
-    private readonly object _monsterLock = new();
-    private readonly List<Entity> _monsters = new();
+    /// <summary>Nothing in the rules looks further than this, so the scan stops here.</summary>
+    private const double MaxMonsterDistance = 1500;
+
     private readonly Stopwatch _moving = new();
 
-    public void AddEntity(Entity entity)
-    {
-        if (entity == null || !entity.HasComponent<Monster>())
-            return;
+    // Copy-on-write: the worker reads a reference that is never mutated in place, so no lock is needed
+    // and a list it holds stays valid while the render thread builds the next one.
+    private volatile List<MonsterView> _monsters = new();
+    private volatile List<FlaskView> _flasks = new();
+    private long _monstersRefreshedAt;
+    private long _flasksRefreshedAt;
 
-        lock (_monsterLock)
-        {
-            _monsters.Add(entity);
-        }
-    }
-
-    public void RemoveEntity(Entity entity)
-    {
-        lock (_monsterLock)
-        {
-            _monsters.Remove(entity);
-        }
-    }
+    public IReadOnlyList<FlaskView> Flasks => _flasks;
 
     public void ClearArea()
     {
-        lock (_monsterLock)
+        _monsters = new List<MonsterView>();
+        _moving.Reset();
+        _monstersRefreshedAt = 0;
+    }
+
+    /// <summary>Called from the render thread only: it walks the entity list and the inventory.</summary>
+    public void Refresh(ExileCore.GameController gameController, FlaskDataFiles data, long nowMs)
+    {
+        if (gameController == null)
+            return;
+
+        var player = gameController.Player;
+        if (player == null || player.Address == 0 || !player.IsValid)
+            return;
+
+        if (nowMs - _monstersRefreshedAt >= 90)
         {
-            _monsters.Clear();
+            _monstersRefreshedAt = nowMs;
+            _monsters = BuildMonsters(gameController, player);
         }
 
-        _moving.Reset();
+        if (nowMs - _flasksRefreshedAt >= 150)
+        {
+            _flasksRefreshedAt = nowMs;
+            _flasks = FlaskInventory.ReadAll(gameController, data, null);
+        }
+    }
+
+    private static List<MonsterView> BuildMonsters(ExileCore.GameController gameController, Entity player)
+    {
+        var result = new List<MonsterView>();
+
+        if (!gameController.EntityListWrapper.ValidEntitiesByType.TryGetValue(EntityType.Monster, out var loaded)
+            || loaded == null)
+            return result;
+
+        var playerPos = player.PosNum;
+
+        for (var i = 0; i < loaded.Count; i++)
+        {
+            var monster = loaded[i];
+            if (monster == null || !monster.IsValid || !monster.IsAlive || !monster.IsHostile)
+                continue;
+
+            var position = monster.PosNum;
+            var dx = playerPos.X - position.X;
+            var dy = playerPos.Y - position.Y;
+            var distanceSquared = (double)dx * dx + (double)dy * dy;
+
+            if (distanceSquared > MaxMonsterDistance * MaxMonsterDistance)
+                continue;
+
+            var magic = monster.GetComponent<ObjectMagicProperties>();
+            if (magic == null)
+                continue;
+
+            var life = monster.GetComponent<Life>();
+            var tier = ConvertTier(magic.Rarity);
+
+            result.Add(new MonsterView
+            {
+                Tier = tier,
+                DistanceSquared = distanceSquared,
+                IsFullHealthUnique = tier == MonsterTier.Unique && (life == null || life.HPPercentage > 0.995),
+                IsUnattackable = !IsAttackable(monster)
+            });
+        }
+
+        return result;
     }
 
     public PlayerSnapshot Build(ExileCore.GameController gameController, FlaskDataFiles data, Action<string> log)
     {
-        var player = gameController.Player;
+        var player = gameController?.Player;
         if (player == null || player.Address == 0 || !player.IsValid)
             return new PlayerSnapshot();
 
@@ -86,66 +145,47 @@ public sealed class GameSnapshot
 
         UpdateMoving(player);
 
-        var monsters = BuildMonsters(player);
-        var bossEngaged = false;
-        for (var i = 0; i < monsters.Count; i++)
-        {
-            if (monsters[i].Tier == MonsterTier.Unique && !monsters[i].IsFullHealthUnique)
-            {
-                bossEngaged = true;
-                break;
-            }
-        }
-
         return new PlayerSnapshot
         {
             Health = health,
             Buffs = buffs,
             BuffCharges = charges,
-            Monsters = monsters,
+            Monsters = _monsters,
             MovingMs = _moving.ElapsedMilliseconds,
             Cycloning = cycloning,
-            BossEngaged = bossEngaged,
-            Flasks = FlaskInventory.ReadAll(gameController, data, log)
+            BossEngaged = AnyBossNearby(),
+            Flasks = _flasks
         };
     }
 
-    public IReadOnlyList<MonsterView> BuildMonsters(Entity player)
+    /// <summary>
+    /// A hostile unique is a boss whether or not it can be hit at this instant: stasis and phase changes
+    /// are exactly when the fight is on, so boss mode must not switch itself off there.
+    /// </summary>
+    private bool AnyBossNearby()
     {
-        var result = new List<MonsterView>();
-        var playerPos = player.PosNum;
-
-        List<Entity> loaded;
-        lock (_monsterLock)
+        for (var i = 0; i < _monsters.Count; i++)
         {
-            loaded = new List<Entity>(_monsters);
+            if (_monsters[i].Tier == MonsterTier.Unique)
+                return true;
         }
 
-        for (var i = 0; i < loaded.Count; i++)
-        {
-            var monster = loaded[i];
-            if (monster == null || !monster.IsValid || !monster.IsAlive || !monster.IsHostile)
-                continue;
+        return false;
+    }
 
-            var magic = monster.GetComponent<ObjectMagicProperties>();
-            if (magic == null)
-                continue;
+    private static bool IsAttackable(Entity entity)
+    {
+        var targetable = entity.GetComponent<Targetable>();
+        if (targetable != null && !targetable.isTargetable)
+            return false;
 
-            var life = monster.GetComponent<Life>();
-            var tier = ConvertTier(magic.Rarity);
-            var position = monster.PosNum;
-            var dx = playerPos.X - position.X;
-            var dy = playerPos.Y - position.Y;
+        var stats = entity.GetComponent<Stats>();
+        if (stats?.StatDictionary != null
+            && stats.StatDictionary.TryGetValue(GameStat.CannotBeDamaged, out var cannotBeDamaged)
+            && cannotBeDamaged != 0)
+            return false;
 
-            result.Add(new MonsterView
-            {
-                Tier = tier,
-                DistanceSquared = (double)dx * dx + (double)dy * dy,
-                IsFullHealthUnique = tier == MonsterTier.Unique && (life == null || life.HPPercentage > 0.995)
-            });
-        }
-
-        return result;
+        return true;
     }
 
     private static bool IsTravelingSkill(Actor actor)
@@ -156,17 +196,6 @@ public sealed class GameSnapshot
 
         var displayName = skill.EffectsPerLevel?.SkillGemWrapper?.ActiveSkill?.DisplayName;
         return displayName != null && TravelingSkills.Contains(displayName);
-    }
-
-    private static MonsterTier ConvertTier(MonsterRarity rarity)
-    {
-        switch (rarity)
-        {
-            case MonsterRarity.Magic: return MonsterTier.Magic;
-            case MonsterRarity.Rare: return MonsterTier.Rare;
-            case MonsterRarity.Unique: return MonsterTier.Unique;
-            default: return MonsterTier.Normal;
-        }
     }
 
     private static readonly HashSet<string> TravelingSkills = new()
@@ -195,6 +224,15 @@ public sealed class GameSnapshot
             _moving.Reset();
         }
     }
+
+    private static MonsterTier ConvertTier(MonsterRarity rarity)
+    {
+        switch (rarity)
+        {
+            case MonsterRarity.Magic: return MonsterTier.Magic;
+            case MonsterRarity.Rare: return MonsterTier.Rare;
+            case MonsterRarity.Unique: return MonsterTier.Unique;
+            default: return MonsterTier.Normal;
+        }
+    }
 }
-
-
