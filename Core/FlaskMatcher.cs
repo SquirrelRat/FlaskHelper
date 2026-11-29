@@ -12,7 +12,13 @@ public static class RuleActionMap
         [RuleAction.UseDefense] = FlaskActions.Defense,
         [RuleAction.UseOffense] = FlaskActions.Offense,
         [RuleAction.UseSpeedrun] = FlaskActions.Speedrun,
-        [RuleAction.UseSilver] = FlaskActions.OffenseAndSpeedrun
+        [RuleAction.UseSilver] = FlaskActions.OffenseAndSpeedrun,
+        [RuleAction.UsePoisonImmune] = FlaskActions.PoisonImmune,
+        [RuleAction.UseFreezeImmune] = FlaskActions.FreezeImmune,
+        [RuleAction.UseIgniteImmune] = FlaskActions.IgniteImmune,
+        [RuleAction.UseShockImmune] = FlaskActions.ShockImmune,
+        [RuleAction.UseBleedImmune] = FlaskActions.BleedImmune,
+        [RuleAction.UseCurseImmune] = FlaskActions.CurseImmune
     };
 
     private static readonly Dictionary<RuleAction, FlaskActions[]> Roles = new()
@@ -24,6 +30,12 @@ public static class RuleActionMap
         [RuleAction.UseOffense] = new[] { FlaskActions.Offense, FlaskActions.OffenseAndSpeedrun },
         [RuleAction.UseSpeedrun] = new[] { FlaskActions.Speedrun },
         [RuleAction.UseSilver] = new[] { FlaskActions.OffenseAndSpeedrun },
+        [RuleAction.UsePoisonImmune] = new[] { FlaskActions.PoisonImmune },
+        [RuleAction.UseFreezeImmune] = new[] { FlaskActions.FreezeImmune },
+        [RuleAction.UseIgniteImmune] = new[] { FlaskActions.IgniteImmune },
+        [RuleAction.UseShockImmune] = new[] { FlaskActions.ShockImmune },
+        [RuleAction.UseBleedImmune] = new[] { FlaskActions.BleedImmune },
+        [RuleAction.UseCurseImmune] = new[] { FlaskActions.CurseImmune },
         [RuleAction.UseAnyUtility] = new[]
         {
             FlaskActions.Defense, FlaskActions.Speedrun, FlaskActions.Offense, FlaskActions.OffenseAndSpeedrun,
@@ -124,7 +136,7 @@ public static class FlaskMatcher
         return candidates;
     }
 
-    private static bool Matches(FlaskView flask, FlaskActions action) => flask.Actions != null && flask.Actions.Contains(action);
+    private static bool Matches(FlaskView flask, FlaskActions action) => flask.HasAction(action);
 
     private static bool MatchesRole(FlaskView flask, IReadOnlyCollection<FlaskActions> wanted)
     {
@@ -133,7 +145,7 @@ public static class FlaskMatcher
 
         foreach (var action in wanted)
         {
-            if (flask.Actions.Contains(action))
+            if (flask.HasAction(action))
                 return true;
         }
 
@@ -141,7 +153,7 @@ public static class FlaskMatcher
     }
 
     private static bool IsLifeOrHybrid(FlaskView flask)
-        => flask.Actions != null && (flask.Actions.Contains(FlaskActions.Life) || flask.Actions.Contains(FlaskActions.Hybrid));
+        => flask.HasAction(FlaskActions.Life) || flask.HasAction(FlaskActions.Hybrid);
 
     private static bool SlotEnabled(IReadOnlyList<SlotView> slots, int slot)
     {

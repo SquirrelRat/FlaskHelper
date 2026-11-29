@@ -31,6 +31,20 @@ public readonly struct FlaskView
     public string Buff2 { get; init; }
 
     public bool Instant => InstantType != FlaskInstantType.None;
+
+    public bool HasAction(FlaskActions action)
+    {
+        if (Actions == null)
+            return false;
+
+        foreach (var candidate in Actions)
+        {
+            if (candidate == action)
+                return true;
+        }
+
+        return false;
+    }
 }
 
 public readonly struct SlotView

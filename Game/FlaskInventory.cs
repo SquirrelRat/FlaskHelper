@@ -12,13 +12,13 @@ public static class FlaskInventory
 {
     private const string ChargeReductionModName = "flaskchargesused";
 
-    public static List<FlaskView> ReadAll(FlaskDataFiles data, Action<string> log)
+    public static List<FlaskView> ReadAll(ExileCore.GameController gameController, FlaskDataFiles data, Action<string> log)
     {
         var flasks = new List<FlaskView>();
-        if (data == null)
+        if (data == null || gameController == null)
             return flasks;
 
-        var items = GameController.Game.IngameState.ServerData.PlayerInventories
+        var items = gameController.Game.IngameState.ServerData.PlayerInventories
             .FirstOrDefault(x => x.Inventory?.InventType == InventoryTypeE.Flask)?.Inventory?.InventorySlotItems;
 
         if (items == null)
@@ -27,7 +27,7 @@ public static class FlaskInventory
         for (var i = 0; i < items.Count; i++)
         {
             var slotItem = items[i];
-            var flask = Read(slotItem.PosX, slotItem.Item, data, log);
+            var flask = Read(gameController, slotItem.PosX, slotItem.Item, data, log);
             if (flask.HasValue)
                 flasks.Add(flask.Value);
         }
@@ -35,7 +35,7 @@ public static class FlaskInventory
         return flasks;
     }
 
-    private static FlaskView? Read(int slot, Entity entity, FlaskDataFiles data, Action<string> log)
+    private static FlaskView? Read(ExileCore.GameController gameController, int slot, Entity entity, FlaskDataFiles data, Action<string> log)
     {
         if (slot < 0 || slot > 4)
             return null;
@@ -46,7 +46,7 @@ public static class FlaskInventory
         if (entity.Path.Contains("Tinctures/"))
             return null;
 
-        var baseItem = GameController.Files.BaseItemTypes.Translate(entity.Path);
+        var baseItem = gameController.Files.BaseItemTypes.Translate(entity.Path);
         if (baseItem == null)
             return null;
 
@@ -55,7 +55,7 @@ public static class FlaskInventory
         if (charges == null || mods == null)
             return null;
 
-        var useCharge = CalculateUseCharges(charges.ChargesPerUse, mods.ItemMods);
+        var useCharge = CalculateUseCharges(gameController, charges.ChargesPerUse, mods.ItemMods);
         var usesLeft = useCharge > 0 ? charges.NumCharges / useCharge : 0;
 
         var baseComponent = entity.GetComponent<Base>();
@@ -108,9 +108,9 @@ public static class FlaskInventory
         };
     }
 
-    private static int CalculateUseCharges(float baseUseCharges, List<ItemMod> flaskMods)
+    private static int CalculateUseCharges(ExileCore.GameController gameController, float baseUseCharges, List<ItemMod> flaskMods)
     {
-        var playerStats = GameController.EntityListWrapper.Player?.GetComponent<Stats>();
+        var playerStats = gameController.EntityListWrapper.Player?.GetComponent<Stats>();
         if (playerStats == null || !playerStats.StatDictionary.TryGetValue(GameStat.FlaskChargesUsedPct, out var statReduction))
             statReduction = 0;
 

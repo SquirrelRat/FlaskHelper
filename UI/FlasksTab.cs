@@ -20,7 +20,7 @@ public partial class FlaskHelper
         }
 
         SquirrelUi.SectionHeader("What the plugin sees");
-        var flasks = FlaskInventory.ReadAll(_data, m => LogError(m, 10));
+        var flasks = FlaskInventory.ReadAll(GameController, _data, m => LogError(m, 10));
         if (flasks.Count == 0)
         {
             ImGui.TextColored(SquirrelUi.Muted, "No flasks in the flask slots.");

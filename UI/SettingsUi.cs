@@ -55,7 +55,7 @@ public partial class FlaskHelper
         return value;
     }
 
-    private void DrawRulesTab() => SquirrelUi.SectionHeader("Rules");
-    private void DrawTriggersTab() => SquirrelUi.SectionHeader("Triggers");
-    private void DrawSafetyTab() => SquirrelUi.SectionHeader("Safety");
 }
+
+
+

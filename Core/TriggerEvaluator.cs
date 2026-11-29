@@ -132,7 +132,7 @@ public static class TriggerEvaluator
             if (flask.UsesLeft <= 0 || flask.Actions == null)
                 continue;
 
-            if (flask.Actions.Contains(FlaskActions.Life) || flask.Actions.Contains(FlaskActions.Hybrid))
+            if (flask.HasAction(FlaskActions.Life) || flask.HasAction(FlaskActions.Hybrid))
                 return true;
         }
 

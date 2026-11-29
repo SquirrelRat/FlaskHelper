@@ -4,6 +4,7 @@ using System.Diagnostics;
 using ExileCore;
 using ExileCore.PoEMemory.Components;
 using ExileCore.PoEMemory.MemoryObjects;
+using ExileCore.Shared.Enums;
 
 namespace FlaskHelper;
 
@@ -42,9 +43,9 @@ public sealed class GameSnapshot
         _moving.Reset();
     }
 
-    public PlayerSnapshot Build(FlaskDataFiles data, Action<string> log, bool ignorePlayerDead = false)
+    public PlayerSnapshot Build(ExileCore.GameController gameController, FlaskDataFiles data, Action<string> log)
     {
-        var player = GameController.Player;
+        var player = gameController.Player;
         if (player == null || player.Address == 0 || !player.IsValid)
             return new PlayerSnapshot();
 
@@ -105,7 +106,7 @@ public sealed class GameSnapshot
             MovingMs = _moving.ElapsedMilliseconds,
             Cycloning = cycloning,
             BossEngaged = bossEngaged,
-            Flasks = FlaskInventory.ReadAll(data, log)
+            Flasks = FlaskInventory.ReadAll(gameController, data, log)
         };
     }
 
@@ -195,4 +196,5 @@ public sealed class GameSnapshot
         }
     }
 }
+
 

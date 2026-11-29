@@ -18,6 +18,7 @@ public sealed class Rule
 public sealed class FlaskDecision
 {
     public int? Slot { get; init; }
+    public int? RuleIndex { get; init; }
     public string RuleName { get; init; }
     public IReadOnlyList<string> HeldReasons { get; init; } = System.Array.Empty<string>();
 }
@@ -62,7 +63,7 @@ public static class RuleEngine
                 continue;
             }
 
-            return new FlaskDecision { Slot = candidates[0].Slot, RuleName = rule.Name, HeldReasons = held };
+            return new FlaskDecision { Slot = candidates[0].Slot, RuleIndex = i, RuleName = rule.Name, HeldReasons = held };
         }
 
         return new FlaskDecision { HeldReasons = held };
