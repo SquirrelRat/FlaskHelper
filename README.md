@@ -4,14 +4,15 @@ Your flasks, with a condition on each one.
 
 ## What it is
 
-Open the settings and you see the flasks that are actually in your bar. Each one is a
-card: what it is, how many uses it has, and the conditions that make it fire. The
+Open the settings and you see the flasks that are actually in your bar, one line each. Click a line
+to open that flask: what it is, how many uses it has, and the conditions that make it fire. The
 plugin reads the bar itself, so on first run every flask already has a sensible
 condition written from what it does - an instant life flask at 50% life, a regen life
 flask at 65%, a bleed flask on bleeding, a speed flask after you have been moving.
 
 There is no separate list of rules and no named triggers to keep in sync. A condition
-lives on the flask it belongs to; changing a number changes only that flask.
+lives on the flask type it belongs to, so two flasks of the same base name share one
+profile; the hotkey belongs to the slot.
 
 ## How a decision is made
 
@@ -33,8 +34,8 @@ It needs the HUD to run as administrator: it drops the game's connection with
 `SetTcpEntry` on the established row only, which the game reads as a disconnect.
 Nothing external to install.
 
-Dry run logs what it would do. The panic key works regardless of arming and dry run.
-Both shipped safety rules are off until you enable them.
+Dry run logs what it would do. The panic key works regardless of arming, dry run and
+whether the lane itself is switched on. Both shipped safety rules are off until you enable them.
 
 ## Data
 

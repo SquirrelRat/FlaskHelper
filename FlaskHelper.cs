@@ -9,7 +9,7 @@ namespace FlaskHelper;
 public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 {
     private const string RoutineName = "FlaskHelper";
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
     private const long NeverUsed = -1000000000L;
 
     private FlaskDataFiles _data;
@@ -124,6 +124,20 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
             repaired = true;
         }
 
+        // v3: an older dedupe pass could remove the close-client default. Put it back once, switched off.
+        if (Settings.SchemaVersion < 3 && !HasCloseClientRule())
+        {
+            foreach (var rule in SafetyRuleSettings.CreateDefaults())
+            {
+                if (rule.Action != SafetyAction.CloseClient)
+                    continue;
+
+                Settings.SafetyRuleList.Add(rule);
+                LogMessage("FlaskHelper: restored the missing close-client safety rule (off).", 5);
+                repaired = true;
+            }
+        }
+
         Settings.SchemaVersion = CurrentSchemaVersion;
 
         if (repaired)
@@ -134,6 +148,17 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     /// An earlier loader merged the settings file into the defaults, which stacked identical rules on
     /// every load. Two rules that would behave identically are the same rule; keep the first.
     /// </summary>
+    private bool HasCloseClientRule()
+    {
+        foreach (var rule in Settings.SafetyRuleList)
+        {
+            if (rule != null && rule.Action == SafetyAction.CloseClient)
+                return true;
+        }
+
+        return false;
+    }
+
     private int RemoveDuplicateSafetyRules()
     {
         var seen = new HashSet<string>();
