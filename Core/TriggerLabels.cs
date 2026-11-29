@@ -66,7 +66,9 @@ public static class TriggerLabels
             case TriggerKind.Bleeding: return "Bleeding";
             case TriggerKind.CorruptingBlood: return "Corrupt blood x" + condition.MinStacks;
             case TriggerKind.MonstersNearby:
-                return condition.Count <= 0 ? "Monsters (off)" : condition.Count + " monsters within " + condition.Distance;
+                return condition.Count <= 0
+                    ? "Monsters (off)"
+                    : condition.Count + (condition.Count == 1 ? " monster within " : " monsters within ") + condition.Distance;
             case TriggerKind.BossEngaged: return "Boss engaged";
             case TriggerKind.MovingFor: return "Moving " + condition.Ms + " ms";
             case TriggerKind.Cycloning: return "Cycloning";

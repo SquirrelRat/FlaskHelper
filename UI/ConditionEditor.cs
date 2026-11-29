@@ -123,6 +123,7 @@ public partial class FlaskHelper
                 condition.Distance = distance;
 
                 var startX = ImGui.GetCursorPosX();
+                var chipStart = ImGui.GetCursorScreenPos();
                 ImGui.TextColored(SquirrelUi.Muted, "Count");
                 ImGui.SameLine();
 
@@ -144,6 +145,8 @@ public partial class FlaskHelper
                 if (SquirrelUi.FilterChip("skip full hp", condition.IgnoreFullHealthUniques, cid + "_f"))
                     condition.IgnoreFullHealthUniques = !condition.IgnoreFullHealthUniques;
 
+                // FilterChip leaves the cursor on its own line, so step past the whole run by hand.
+                ImGui.SetCursorScreenPos(new Vector2(chipStart.X, chipStart.Y + ImGui.GetTextLineHeight() + 8f));
                 ImGui.SetCursorPosX(startX);
                 break;
             }
