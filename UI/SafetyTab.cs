@@ -80,19 +80,12 @@ public partial class FlaskHelper
                 continue;
 
             var id = "srule" + i;
-            var start = ImGui.GetCursorScreenPos();
             var lineX = ImGui.GetCursorPosX();
-            var drawListCard = ImGui.GetWindowDrawList();
-
-            drawListCard.ChannelsSplit(2);
-            drawListCard.ChannelsSetCurrent(1);
 
             rule.Enabled.Value = SquirrelUi.PillMini(rule.Enabled.Value, "on" + id, 18f);
             ImGui.SameLine();
             FlaskRows.Text(SquirrelUi.Muted, (i + 1).ToString());
             ImGui.SameLine();
-
-            var headerBottom = ImGui.GetCursorScreenPos().Y + 3f;
 
             var actionIndex = rule.Action == SafetyAction.CloseClient ? 1 : 0;
             ImGui.SetNextItemWidth(130);
@@ -103,10 +96,10 @@ public partial class FlaskHelper
             if (SquirrelUi.Button("x", "del" + id, 0))
                 remove = i;
 
-            ImGui.SetCursorPosX(lineX);
+            ImGui.SetCursorPosX(lineX + 20f);
             DrawConditions(rule.Conditions, id, true, rule.MatchAny);
 
-            FinishCard(drawListCard, start, headerBottom);
+            ImGui.Separator();
         }
 
         if (remove >= 0)

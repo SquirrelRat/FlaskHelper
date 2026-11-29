@@ -7,14 +7,12 @@ public partial class FlaskHelper
 {
     private static readonly Vector4 LiveColor = new(0.4f, 0.79f, 0.54f, 1f);
     private static readonly Vector4 DisabledColor = new(0.55f, 0.57f, 0.62f, 1f);
-    private static readonly Vector4 ValueColor = new(0.72f, 0.68f, 1f, 1f);
 
-    private const uint CardFill = 0xFF29221E;
-    private const uint CardBorder = 0xFF46343A;
+    private int _expandedSlot = -1;
 
     private void DrawFlasksTab()
     {
-        FlaskRows.Text(SquirrelUi.Muted, "These are the flasks in your bar. Each card is a profile for that flask type, so swapping flasks keeps the settings.");
+        FlaskRows.Text(SquirrelUi.Muted, "Your flasks, top to bottom is priority. Click edit to change a flask's triggers.");
 
         var flasks = _snapshot.Flasks;
         var slots = Settings.Slots;
@@ -30,20 +28,16 @@ public partial class FlaskHelper
         for (var i = 0; i < slots.Length; i++)
         {
             var live = FindLive(flasks, i);
-            DrawFlaskCard(slots[i], i, live, live.HasValue ? StoredProfile(live.Value) : null);
+            DrawFlaskRow(i, live, live.HasValue ? StoredProfile(live.Value) : null);
         }
     }
 
-    private void DrawFlaskCard(FlaskSlotSettings slot, int index, FlaskView? live, FlaskProfile profile)
+    private void DrawFlaskRow(int index, FlaskView? live, FlaskProfile profile)
     {
         var id = "slot" + index;
-        var drawList = ImGui.GetWindowDrawList();
-        var start = ImGui.GetCursorScreenPos();
+        var slot = Settings.Slots[index];
         var lineX = ImGui.GetCursorPosX();
-
-        // Two channels: content on top, the card's own background and border underneath it.
-        drawList.ChannelsSplit(2);
-        drawList.ChannelsSetCurrent(1);
+        var expanded = _expandedSlot == index;
 
         slot.Enabled.Value = SquirrelUi.PillMini(slot.Enabled.Value, "on" + id, 18f);
         ImGui.SameLine();
@@ -61,70 +55,94 @@ public partial class FlaskHelper
             FlaskRows.Text(SquirrelUi.Muted, "empty slot");
         }
 
-        var headerBottom = ImGui.GetCursorScreenPos().Y + 3f;
+        ImGui.SameLine();
+        FlaskRows.Text(DisabledColor, "|");
+        ImGui.SameLine();
+        FlaskRows.Text(profile != null ? SquirrelUi.Muted : DisabledColor, Summary(profile));
 
-        try
+        // Key and edit button sit against the right edge.
+        var rightX = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 128f;
+        if (rightX > ImGui.GetCursorPosX() + 20f)
+            ImGui.SameLine(rightX);
+
+        ImGui.TextColored(DisabledColor, slot.Hotkey.Value.Key.ToString());
+        ImGui.SameLine();
+        if (SquirrelUi.Button(expanded ? "close" : "edit", "edit" + id, 0))
+            _expandedSlot = expanded ? -1 : index;
+
+        if (expanded)
         {
-            ImGui.SetCursorPosX(lineX);
-            FlaskRows.Hotkey(slot.Hotkey, "Hotkey:", "key" + id);
-
-            if (profile == null)
-            {
-                FlaskRows.Text(SquirrelUi.Muted, "This flask is read on the next tick, then its profile appears here.");
-                return;
-            }
-
-            ImGui.SetCursorPosX(lineX);
-            var reserved = profile.ReservedUses;
-            FlaskRows.IntSlider("Reserved uses", ref reserved, 0, 5, id + "_res",
-                "Uses kept back on the flask for manual use.");
-            profile.ReservedUses = reserved;
-
-            profile.BossMode = FlaskRows.Toggle("Boss mode", profile.BossMode, id + "_boss",
-                "Skip this flask while a boss is being fought. Bosses are detected from the game, not a hotkey.");
-
-            ImGui.SetCursorPosX(lineX);
-            DrawAilmentRow(profile, id);
-
-            if (live.HasValue)
-            {
-                if (FlaskProfiles.OffersLife(live.Value))
-                    DrawRow(profile, TriggerKind.LowLife, "Life below", id);
-
-                if (FlaskProfiles.OffersMana(live.Value))
-                {
-                    DrawRow(profile, TriggerKind.LowMana, "Mana below", id);
-                    DrawRow(profile, TriggerKind.ManaBelowFlat, "Mana under", id);
-                }
-
-                if (FlaskProfiles.OffersMonsters(live.Value))
-                    DrawRow(profile, TriggerKind.MonstersNearby, "Monsters nearby", id);
-
-                if (FlaskProfiles.OffersMovement(live.Value))
-                    DrawRow(profile, TriggerKind.MovingFor, "Moving for", id);
-            }
+            ImGui.SetCursorPosX(lineX + 20f);
+            DrawFlaskEditor(index, live, profile);
         }
-        finally
-        {
-            // A split channel must be merged even when drawing throws, or the draw list stays broken.
-            FinishCard(drawList, start, headerBottom);
-        }
+
+        ImGui.Separator();
     }
 
-    /// <summary>Closes the card: background and border on the lower channel, then a gap before the next one.</summary>
-    private static void FinishCard(ImDrawListPtr drawList, Vector2 start, float headerBottom)
+    private void DrawFlaskEditor(int index, FlaskView? live, FlaskProfile profile)
     {
-        var contentRight = start.X + ImGui.GetContentRegionAvail().X + 8f;
-        var min = new Vector2(start.X - 8f, start.Y - 8f);
-        var max = new Vector2(contentRight, ImGui.GetCursorScreenPos().Y + 8f);
+        var id = "slot" + index;
+        var lineX = ImGui.GetCursorPosX();
 
-        drawList.ChannelsSetCurrent(0);
-        drawList.AddRectFilled(min, max, CardFill, 6f);
-        drawList.AddRect(min, max, CardBorder, 6f, 1f);
-        drawList.AddLine(new Vector2(min.X + 2f, headerBottom), new Vector2(max.X - 2f, headerBottom), CardBorder, 1f);
-        drawList.ChannelsMerge();
+        FlaskRows.Hotkey(Settings.Slots[index].Hotkey, "Hotkey:", "key" + id);
 
-        ImGui.Dummy(new Vector2(0, 12f));
+        if (profile == null)
+        {
+            ImGui.SetCursorPosX(lineX);
+            FlaskRows.Text(SquirrelUi.Muted, "Read on the next tick, then its triggers appear here.");
+            return;
+        }
+
+        ImGui.SetCursorPosX(lineX);
+        var reserved = profile.ReservedUses;
+        FlaskRows.IntSlider("Reserved uses", ref reserved, 0, 5, id + "_res",
+            "Uses kept back on the flask for manual use.");
+        profile.ReservedUses = reserved;
+
+        profile.BossMode = FlaskRows.Toggle("Boss mode", profile.BossMode, id + "_boss",
+            "Skip this flask while a boss is being fought. Bosses are detected from the game, not a hotkey.");
+
+        ImGui.SetCursorPosX(lineX);
+        FlaskRows.Text(DisabledColor, "TRIGGERS");
+
+        ImGui.SetCursorPosX(lineX);
+        DrawAilmentRow(profile, id);
+
+        if (!live.HasValue)
+            return;
+
+        if (FlaskProfiles.OffersLife(live.Value))
+            DrawRow(profile, TriggerKind.LowLife, "Life below", id);
+
+        if (FlaskProfiles.OffersMana(live.Value))
+        {
+            DrawRow(profile, TriggerKind.LowMana, "Mana below", id);
+            DrawRow(profile, TriggerKind.ManaBelowFlat, "Mana under", id);
+        }
+
+        if (FlaskProfiles.OffersMonsters(live.Value))
+            DrawRow(profile, TriggerKind.MonstersNearby, "Monsters nearby", id);
+
+        if (FlaskProfiles.OffersMovement(live.Value))
+            DrawRow(profile, TriggerKind.MovingFor, "Moving for", id);
+    }
+
+    /// <summary>The one-line answer to "what does this flask do".</summary>
+    private static string Summary(FlaskProfile profile)
+    {
+        if (profile?.Rows == null)
+            return "not read yet";
+
+        var parts = new List<string>();
+        foreach (var row in profile.Rows)
+        {
+            if (row == null || !row.Enabled)
+                continue;
+
+            parts.Add(TriggerLabels.Label(row));
+        }
+
+        return parts.Count == 0 ? "no triggers" : string.Join(", ", parts);
     }
 
     /// <summary>One condition row: a switch, a name, and the numbers that name reads.</summary>
@@ -191,7 +209,7 @@ public partial class FlaskHelper
         ImGui.SetCursorPosX(lineX);
     }
 
-    /// <summary>Read-only lookup: drawing a card must never create settings.</summary>
+    /// <summary>Read-only lookup: drawing must never create settings.</summary>
     private FlaskProfile StoredProfile(FlaskView flask)
     {
         var key = FlaskProfiles.Key(flask);

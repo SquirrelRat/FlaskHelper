@@ -122,13 +122,29 @@ public partial class FlaskHelper
                 FlaskRows.IntSlider("Distance", ref distance, 0, 1500, cid + "_dist");
                 condition.Distance = distance;
 
-                condition.CountNormal = FlaskRows.Toggle("Normal monsters", condition.CountNormal, cid + "_normal");
-                condition.CountMagic = FlaskRows.Toggle("Magic monsters", condition.CountMagic, cid + "_magic");
-                condition.CountRare = FlaskRows.Toggle("Rare monsters", condition.CountRare, cid + "_rare");
-                condition.CountUnique = FlaskRows.Toggle("Unique monsters", condition.CountUnique, cid + "_unique");
-                condition.OnlyAttackable = FlaskRows.Toggle("Attackable only", condition.OnlyAttackable, cid + "_attackable",
-                    "Leave out uniques in stasis or between phases - anything that cannot be hit right now.");
-                condition.IgnoreFullHealthUniques = FlaskRows.Toggle("Ignore full-health uniques", condition.IgnoreFullHealthUniques, cid + "_fullhp");
+                var startX = ImGui.GetCursorPosX();
+                ImGui.TextColored(SquirrelUi.Muted, "Count");
+                ImGui.SameLine();
+
+                if (SquirrelUi.FilterChip("normal", condition.CountNormal, cid + "_n"))
+                    condition.CountNormal = !condition.CountNormal;
+                ImGui.SameLine();
+                if (SquirrelUi.FilterChip("magic", condition.CountMagic, cid + "_m"))
+                    condition.CountMagic = !condition.CountMagic;
+                ImGui.SameLine();
+                if (SquirrelUi.FilterChip("rare", condition.CountRare, cid + "_r"))
+                    condition.CountRare = !condition.CountRare;
+                ImGui.SameLine();
+                if (SquirrelUi.FilterChip("unique", condition.CountUnique, cid + "_u"))
+                    condition.CountUnique = !condition.CountUnique;
+                ImGui.SameLine();
+                if (SquirrelUi.FilterChip("attackable only", condition.OnlyAttackable, cid + "_a"))
+                    condition.OnlyAttackable = !condition.OnlyAttackable;
+                ImGui.SameLine();
+                if (SquirrelUi.FilterChip("skip full hp", condition.IgnoreFullHealthUniques, cid + "_f"))
+                    condition.IgnoreFullHealthUniques = !condition.IgnoreFullHealthUniques;
+
+                ImGui.SetCursorPosX(startX);
                 break;
             }
             case TriggerKind.MovingFor:
