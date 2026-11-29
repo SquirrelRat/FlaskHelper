@@ -123,8 +123,11 @@ public partial class FlaskHelper
                 condition.Distance = distance;
 
                 var startX = ImGui.GetCursorPosX();
-                var chipStart = ImGui.GetCursorScreenPos();
-                ImGui.TextColored(SquirrelUi.Muted, "Count");
+                var chipLine = ImGui.GetCursorScreenPos();
+
+                // Chips are a touch taller than a text line, so the label is nudged to their text baseline.
+                ImGui.SetCursorScreenPos(new Vector2(chipLine.X, chipLine.Y + 2f));
+                ImGui.TextColored(SquirrelUi.Muted, "Counts");
                 ImGui.SameLine();
 
                 if (SquirrelUi.FilterChip("normal", condition.CountNormal, cid + "_n"))
@@ -138,16 +141,15 @@ public partial class FlaskHelper
                 ImGui.SameLine();
                 if (SquirrelUi.FilterChip("unique", condition.CountUnique, cid + "_u"))
                     condition.CountUnique = !condition.CountUnique;
-                ImGui.SameLine();
-                if (SquirrelUi.FilterChip("attackable only", condition.OnlyAttackable, cid + "_a"))
-                    condition.OnlyAttackable = !condition.OnlyAttackable;
-                ImGui.SameLine();
-                if (SquirrelUi.FilterChip("skip full hp", condition.IgnoreFullHealthUniques, cid + "_f"))
-                    condition.IgnoreFullHealthUniques = !condition.IgnoreFullHealthUniques;
 
-                // FilterChip leaves the cursor on its own line, so step past the whole run by hand.
-                ImGui.SetCursorScreenPos(new Vector2(chipStart.X, chipStart.Y + ImGui.GetTextLineHeight() + 8f));
+                // FilterChip leaves the cursor on its own line, so step past the run by hand.
+                ImGui.SetCursorScreenPos(new Vector2(chipLine.X, chipLine.Y + ImGui.GetTextLineHeight() + 8f));
                 ImGui.SetCursorPosX(startX);
+
+                condition.OnlyAttackable = FlaskRows.Toggle("Attackable only", condition.OnlyAttackable, cid + "_attackable",
+                    "Leave out anything that cannot be hit right now, such as a unique in stasis or between phases.");
+                condition.IgnoreFullHealthUniques = FlaskRows.Toggle("Skip full-health uniques", condition.IgnoreFullHealthUniques, cid + "_fullhp",
+                    "Leave out uniques standing at full health.");
                 break;
             }
             case TriggerKind.MovingFor:
