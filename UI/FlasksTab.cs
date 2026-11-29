@@ -172,14 +172,22 @@ public partial class FlaskHelper
         profile.BossMode = FlaskRows.Toggle("Boss mode", profile.BossMode, id + "_boss",
             "Skip this flask while a boss is being fought. Bosses are detected from the game, not a hotkey.");
 
+        // SectionHeader draws from the window padding, so indent by however far the panel content sits.
         ImGui.SetCursorPosX(lineX);
+        var indent = Math.Max(0f, lineX - ImGui.GetStyle().WindowPadding.X);
+        if (indent > 0f)
+            ImGui.Indent(indent);
         SquirrelUi.SectionHeader("Triggers");
+        if (indent > 0f)
+            ImGui.Unindent(indent);
 
         ImGui.SetCursorPosX(lineX);
         DrawAilmentRow(profile, id);
 
         if (!live.HasValue)
             return;
+
+        ImGui.SetCursorPosX(lineX);
 
         if (FlaskProfiles.OffersLife(live.Value))
             DrawRow(profile, TriggerKind.LowLife, "Life below", id);
