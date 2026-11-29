@@ -28,7 +28,7 @@ profile; the hotkey belongs to the slot.
 
 The safety tab is checked every frame, not on the flask tick. It arms only outside
 town, hideout and other peaceful areas, waits a grace period after an area change,
-fires at most once per area, and logs why it did nothing when it cannot act.
+and fires at most once per area.
 
 It needs the HUD to run as administrator: it drops the game's connection with
 `SetTcpEntry` on the established row only, which the game reads as a disconnect.
@@ -46,7 +46,7 @@ next to it.
 ## Tests
 
 `Tests/` is a framework-free console project over `Core/`, which has no ExileCore
-dependency:
+dependency. It is not shipped: keep the folder beside the plugin when building.
 
     dotnet run --project Tests -p:BaseIntermediateOutputPath=..\..\..\.build\fh-tests\obj\ -p:BaseOutputPath=..\..\..\.build\fh-tests\bin\
 
