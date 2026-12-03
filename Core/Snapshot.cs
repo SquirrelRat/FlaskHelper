@@ -11,6 +11,10 @@ public readonly struct HealthView
     public float ManaPercent { get; init; }
     public float ManaValue { get; init; }
     public bool IsDead { get; init; }
+
+    /// <summary>Raw pool the percentage came from, so a log line says what was actually read.</summary>
+    public int Life { get; init; }
+    public int MaxLife { get; init; }
 }
 
 public readonly struct MonsterView
@@ -69,6 +73,13 @@ public readonly struct UsageView
 
 public sealed class PlayerSnapshot
 {
+    /// <summary>
+    /// False for the placeholder the snapshot holds while the player entity cannot be read (a loading
+    /// screen, an area transition). The zeroed Health of that placeholder is indistinguishable from a
+    /// real "0% life, alive" reading, so nothing may act on a snapshot that does not carry this flag.
+    /// </summary>
+    public bool HasReading { get; init; }
+
     public HealthView Health { get; init; }
     public IReadOnlyList<string> Buffs { get; init; } = Array.Empty<string>();
     public IReadOnlyDictionary<string, int> BuffCharges { get; init; } = new Dictionary<string, int>();

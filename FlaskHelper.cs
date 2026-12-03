@@ -22,6 +22,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
     private bool _safetyArmed = true;
     private bool _inTown;
     private bool _inHideout;
+    private bool _hadReading;
     private long _lastPressFailureLogged;
     private bool _logoutBrokenLogged;
 
@@ -222,6 +223,17 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
         // Entity and inventory walking is main-thread work; the coroutine reads the copies.
         var now = Environment.TickCount64;
         _snapshot.Refresh(GameController, _data, now);
+
+        // A transition blanks the reading for as long as the player entity is unreadable, which can
+        // outlast the area's grace (the area event fires after the transition starts, not before it).
+        // Restarting the clock on the first good reading after such a stretch means a rule only ever
+        // fires on readings taken since the game became readable again.
+        var reading = _snapshot.HasReading && _snapshot.LatestAgeMs(now) <= 400;
+        if (reading && !_hadReading)
+            _areaEnteredAt = now;
+
+        _hadReading = reading;
+
         RebuildSlotStates(now);
 
         RunSafetyLane();
@@ -297,7 +309,7 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 
             var snapshot = _snapshot.Latest;
 
-            if (snapshot.Health.IsDead)
+            if (snapshot.Health.IsDead || !snapshot.HasReading)
                 return;
 
             var slots = _slotStates;
@@ -386,16 +398,20 @@ public partial class FlaskHelper : BaseSettingsPlugin<FlaskHelperSettings>
 
             var snapshot = _snapshot.Latest;
 
-            if (snapshot == null || snapshot.Health.IsDead)
+            if (snapshot == null || !snapshot.HasReading || snapshot.Health.IsDead)
                 return;
 
-            var decision = SafetyEngine.Evaluate(snapshot, BuildSafetyRules(), view, Environment.TickCount64, _data.Debuffs);
+            var now = Environment.TickCount64;
+            // A snapshot the refresh has not rewritten recently predates the transition: refuse it.
+            if (_snapshot.LatestAgeMs(now) > 400)
+                return;
+
+            var decision = SafetyEngine.Evaluate(snapshot, BuildSafetyRules(), view, now, _data.Debuffs);
             if (!decision.Fire)
                 return;
 
             if (Settings.Safety.DryRun.Value)
             {
-                var now = Environment.TickCount64;
                 var key = decision.RuleName ?? "";
                 if (_dryRunLogged.TryGetValue(key, out var last) && now - last < 5000)
                     return;

@@ -43,7 +43,7 @@ public static class SafetyEngine
         if (!view.Armed || view.InPeacefulArea || view.IsLoading)
             return none;
 
-        if (snapshot.Health.IsDead)
+        if (!snapshot.HasReading || snapshot.Health.IsDead)
             return none;
 
         if (nowMs - view.AreaEnteredMs < view.GraceMs)
@@ -63,7 +63,8 @@ public static class SafetyEngine
                 Fire = true,
                 Action = rule.Action,
                 RuleName = "safety rule " + (i + 1),
-                Detail = "life " + snapshot.Health.LifePercent.ToString("0.0") + "%"
+                Detail = "life " + snapshot.Health.Life + "/" + snapshot.Health.MaxLife
+                         + " (" + snapshot.Health.LifePercent.ToString("0.0") + "%)"
             };
         }
 

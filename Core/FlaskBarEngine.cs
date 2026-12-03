@@ -31,7 +31,7 @@ public static class FlaskBarEngine
         IReadOnlyDictionary<TriggerKind, IReadOnlyDictionary<string, int>> debuffMaps)
     {
         var held = new List<string>();
-        if (flasks == null || slots == null || snapshot == null)
+        if (flasks == null || slots == null || snapshot == null || !snapshot.HasReading)
             return new BarDecision { Held = held };
 
         for (var slot = 0; slot < slots.Count; slot++)

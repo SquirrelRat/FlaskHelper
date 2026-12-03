@@ -25,6 +25,7 @@ public sealed class GameSnapshot
     private volatile List<MonsterView> _monsters = new();
     private volatile List<FlaskView> _flasks = new();
     private volatile PlayerSnapshot _latest = new();
+    private long _latestAt;
     private long _monstersRefreshedAt;
     private long _flasksRefreshedAt;
     private long _snapshotRefreshedAt;
@@ -34,11 +35,23 @@ public sealed class GameSnapshot
     /// <summary>The state the rules read. Built here, on the render thread, so nothing else reads entities.</summary>
     public PlayerSnapshot Latest => _latest;
 
+    /// <summary>Whether the last refresh managed to read the player at all.</summary>
+    public bool HasReading => _latest.HasReading;
+
+    /// <summary>
+    /// How long ago <see cref="Latest"/> was written. A refresh that bails out early leaves the old
+    /// snapshot in place, so a rule that reads life must also check this: an old good reading is not
+    /// a current one.
+    /// </summary>
+    public long LatestAgeMs(long nowMs) => _latestAt == 0 ? long.MaxValue : nowMs - _latestAt;
+
     public void ClearArea()
     {
         _monsters = new List<MonsterView>();
         _moving.Reset();
         _monstersRefreshedAt = 0;
+        _latest = new PlayerSnapshot();
+        _latestAt = 0;
     }
 
     /// <summary>Called from the render thread only: it walks the entity list and the inventory.</summary>
@@ -66,7 +79,11 @@ public sealed class GameSnapshot
         if (nowMs - _snapshotRefreshedAt >= 80)
         {
             _snapshotRefreshedAt = nowMs;
-            _latest = Build(gameController);
+
+            // A failed build publishes "no reading", never a zeroed one: the rules cannot tell zeros
+            // from a real 0% life, and a transition frame would log the player out.
+            _latest = Build(gameController) ?? new PlayerSnapshot();
+            _latestAt = nowMs;
         }
     }
 
@@ -114,15 +131,16 @@ public sealed class GameSnapshot
         return result;
     }
 
+    /// <summary>Null when the player could not be read this frame: the caller stores no reading.</summary>
     private PlayerSnapshot Build(ExileCore.GameController gameController)
     {
         var player = gameController?.Player;
         if (player == null || player.Address == 0 || !player.IsValid)
-            return new PlayerSnapshot();
+            return null;
 
         var life = player.GetComponent<Life>();
         if (life == null)
-            return new PlayerSnapshot();
+            return null;
 
         var maxLife = Math.Max(1, life.MaxHP);
         var health = new HealthView
@@ -132,7 +150,9 @@ public sealed class GameSnapshot
             HasEnergyShield = life.MaxES > 0,
             ManaPercent = life.MPPercentage * 100f,
             ManaValue = life.CurMana,
-            IsDead = life.CurHP <= 0
+            IsDead = life.CurHP <= 0,
+            Life = life.CurHP,
+            MaxLife = life.MaxHP
         };
 
         var buffs = new List<string>();
@@ -159,6 +179,7 @@ public sealed class GameSnapshot
 
         return new PlayerSnapshot
         {
+            HasReading = true,
             Health = health,
             Buffs = buffs,
             BuffCharges = charges,
